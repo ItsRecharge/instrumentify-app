@@ -114,6 +114,7 @@
 <script>
     window.onload = function() {
         document.getElementById('uuid').focus();
+        toggleCheckedOut(); // initialize checked-out dependent fields on load
     };
 
     function toggleNewField(field) {

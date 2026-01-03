@@ -1,0 +1,101 @@
+{% extends 'base.html' %}
+
+{% block title %}Instrument History{% endblock %}
+
+{% block content %}
+<div class="container">
+    <h2>Checkout History</h2>
+    
+    <div class="card mt-3">
+        <div class="card-header bg-info text-white">
+            <h5 class="mb-0">{{ instrument.brand }} {{ instrument.instrument_type }}</h5>
+        </div>
+        <div class="card-body">
+            <ul class="list-unstyled">
+                <li><strong>UUID:</strong> {{ instrument.uuid }}</li>
+                <li><strong>Serial Number:</strong> {{ instrument.serial_number }}</li>
+                <li><strong>Condition:</strong> {{ instrument.condition }}</li>
+                <li><strong>Currently Checked Out:</strong> {{ instrument.checked_out }}</li>
+                {% if instrument.checked_out == 'Yes' %}
+                    <li><strong>Current Student:</strong> {{ instrument.student_name }}</li>
+                {% endif %}
+            </ul>
+            
+            {% if instrument.images %}
+                <div class="mt-2">
+                    <strong>Images:</strong>
+                    <div>
+                        {% for image in instrument.images.split(';') %}
+                            {% if image.strip() %}
+                                <img src="{{ url_for('static', filename='uploads/' ~ image) }}" alt="Instrument" class="img-thumbnail" width="100" style="margin: 5px;">
+                            {% endif %}
+                        {% endfor %}
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card mt-4">
+        <div class="card-header bg-secondary text-white">
+            <h5 class="mb-0">Checkout History</h5>
+        </div>
+        <div class="card-body">
+            {% if history %}
+                <div class="table-responsive">
+                    <table class="table table-striped table-sm">
+                        <thead class="thead-light">
+                            <tr>
+                                <th>Date/Time</th>
+                                <th>Student Name</th>
+                                <th>Student Email</th>
+                                <th>Student ID</th>
+                                <th>Grad Year</th>
+                                <th>Term</th>
+                                <th>Action</th>
+                                <th>Admin Notes</th>
+                                <th>Condition Images</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for entry in history %}
+                                <tr>
+                                    <td>{{ entry.timestamp[:19].replace('T', ' ') if entry.timestamp else '—' }}</td>
+                                    <td>{{ entry.student_name or '—' }}</td>
+                                    <td>{{ entry.student_email or '—' }}</td>
+                                    <td>{{ entry.student_id or '—' }}</td>
+                                    <td>{{ entry.grad_year or '—' }}</td>
+                                    <td>{{ entry.checkout_term or '—' }}</td>
+                                    <td>
+                                        {% if entry.action_type == 'checkout' %}
+                                            <span class="badge badge-success">Checkout</span>
+                                        {% elif entry.action_type == 'return' %}
+                                            <span class="badge badge-info">Return</span>
+                                        {% else %}
+                                            {{ entry.action_type }}
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ entry.admin_notes or '—' }}</td>
+                                    <td>
+                                        {% if entry.condition_images %}
+                                            <small>{{ entry.condition_images[:50] }}...</small>
+                                        {% else %}
+                                            —
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="text-muted">No checkout history recorded for this instrument.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="mt-4">
+        <a href="{{ url_for('instruments') }}" class="btn btn-secondary">Back to Instruments</a>
+    </div>
+</div>
+{% endblock %}

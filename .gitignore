@@ -1,0 +1,71 @@
+# CSV files with user and instrument data
+users.csv
+instruments.csv
+checkout_requests.csv
+signup_codes.csv
+emailed_requests.csv
+checkout_history.csv
+
+# Log files
+logs/
+*.log
+
+# Configuration
+config.py
+
+# Google credentials (sensitive)
+google_ServiceAccount/
+
+# Uploaded files
+static/uploads/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Flask
+instance/
+.webassets-cache
+
+# Environment variables
+.env
+.env.local
+
+# Uploads (optional - keep if you want to version control upload structure)
+# static/uploads/

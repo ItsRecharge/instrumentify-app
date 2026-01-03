@@ -1,0 +1,196 @@
+{% extends 'base.html' %}
+
+{% block title %}Checkout Requests{% endblock %}
+
+{% block content %}
+<h2>Checkout Requests (Google Form)</h2>
+<p class="text-muted">Pending requests from the Google Form (terms: School Year, Summer, or Both).</p>
+
+{% if not requests %}
+    <div class="alert alert-info">No pending requests.</div>
+{% else %}
+    <div class="accordion" id="checkoutAccordion">
+        {% for req in requests %}
+            <div class="card">
+                <div class="card-header" id="heading{{ loop.index }}">
+                    <h5 class="mb-0">
+                        <button class="btn btn-link" type="button" data-toggle="collapse" data-target="#collapse{{ loop.index }}" aria-expanded="false" aria-controls="collapse{{ loop.index }}">
+                            {{ req.student_name }} - {{ req.instrument_brand }} {{ req.instrument_type }}
+                            {% if not req.instrument_found %}<span class="badge badge-danger">Instrument Not Found</span>{% endif %}
+                        </button>
+                    </h5>
+                </div>
+
+                <div id="collapse{{ loop.index }}" class="collapse" aria-labelledby="heading{{ loop.index }}" data-parent="#checkoutAccordion">
+                    <div class="card-body">
+                        <div class="row">
+                            <!-- Request Details -->
+                            <div class="col-md-6">
+                                <h6 class="border-bottom pb-2">Request Details</h6>
+                                <ul class="list-unstyled">
+                                    <li><strong>Timestamp:</strong> {{ req.timestamp or '—' }}</li>
+                                    <li><strong>Student Name:</strong> {{ req.student_name or '—' }}</li>
+                                    <li><strong>Student Email:</strong> {{ req.student_email or '—' }}</li>
+                                    <li><strong>Student ID:</strong> {{ req.student_id or '—' }}</li>
+                                    <li><strong>Grad Year:</strong> {{ req.grad_year or '—' }}</li>
+                                    <li><strong>Checkout Term:</strong> {{ req.checkout_term or '—' }}</li>
+                                </ul>
+                                
+                                {% if req.condition_images %}
+                                    <div class="mt-2">
+                                        <strong>Condition Images (from form):</strong>
+                                        <div>
+                                            <small class="text-muted">{{ req.condition_images }}</small>
+                                        </div>
+                                    </div>
+                                {% endif %}
+                            </div>
+
+                            <!-- Instrument Details -->
+                            <div class="col-md-6">
+                                <h6 class="border-bottom pb-2">Instrument Details</h6>
+                                {% if req.instrument_found %}
+                                    <ul class="list-unstyled">
+                                        <li><strong>UUID (Barcode):</strong> {{ req.uuid }}</li>
+                                        <li><strong>Make:</strong> {{ req.instrument_brand }}</li>
+                                        <li><strong>Model:</strong> {{ req.instrument_type }}</li>
+                                        <li><strong>Condition:</strong> {{ req.instrument_condition }}</li>
+                                    </ul>
+                                    
+                                    {% if req.instrument_images %}
+                                        <div class="mt-2">
+                                            <strong>Current Images:</strong>
+                                            <div>
+                                                {% for image in req.instrument_images.split(';') %}
+                                                    {% if image.strip() %}
+                                                        <img src="{{ url_for('static', filename='uploads/' ~ image) }}" alt="Instrument" class="img-thumbnail" width="80" style="margin: 5px;">
+                                                    {% endif %}
+                                                {% endfor %}
+                                            </div>
+                                        </div>
+                                    {% endif %}
+                                {% else %}
+                                    <div class="alert alert-danger">Instrument not found in inventory</div>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        <!-- Action Buttons -->
+                        <div class="mt-4 pt-2 border-top">
+                            <form method="POST" action="{{ url_for('approve_checkout', row_number=req.row_number) }}" id="approveForm{{ loop.index }}" style="display:inline;">
+                                <input type="hidden" name="override" id="override{{ loop.index }}" value="false">
+                                <button type="button" class="btn btn-success btn-lg" id="approveBtn{{ loop.index }}" {% if not req.instrument_found %}disabled{% endif %}>✓ Approve Checkout</button>
+                            </form>
+                            <button type="button" class="btn btn-danger btn-lg" data-toggle="modal" data-target="#denyModal{{ loop.index }}">✗ Deny Request</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Deny Modal -->
+            <div class="modal fade" id="denyModal{{ loop.index }}" tabindex="-1" role="dialog" aria-labelledby="denyModalLabel{{ loop.index }}" aria-hidden="true">
+                <div class="modal-dialog" role="document">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title" id="denyModalLabel{{ loop.index }}">Deny Checkout Request</h5>
+                            <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                                <span aria-hidden="true">&times;</span>
+                            </button>
+                        </div>
+                        <form method="POST" action="{{ url_for('deny_checkout', row_number=req.row_number) }}">
+                            <div class="modal-body">
+                                <div class="form-group">
+                                    <label for="reason{{ loop.index }}">Reason for Denial (optional)</label>
+                                    <textarea class="form-control" id="reason{{ loop.index }}" name="reason" rows="3" placeholder="e.g., Instrument already checked out, Student not eligible, etc."></textarea>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                                <button type="submit" class="btn btn-danger">Confirm Denial</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Override Modal -->
+            <div class="modal fade" id="overrideModal{{ loop.index }}" tabindex="-1" role="dialog" aria-labelledby="overrideModalLabel{{ loop.index }}" aria-hidden="true">
+                <div class="modal-dialog" role="document">
+                    <div class="modal-content">
+                        <div class="modal-header bg-warning">
+                            <h5 class="modal-title" id="overrideModalLabel{{ loop.index }}">⚠️ Override Warning</h5>
+                            <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                                <span aria-hidden="true">&times;</span>
+                            </button>
+                        </div>
+                        <div class="modal-body">
+                            <p id="overrideMessage{{ loop.index }}" class="text-danger font-weight-bold"></p>
+                            <p>Click "Confirm Override" to force the checkout and override the previous assignment.</p>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                            <button type="button" class="btn btn-warning" id="confirmOverrideBtn{{ loop.index }}">Confirm Override</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+{% endif %}
+
+<a href="{{ url_for('home') }}" class="btn btn-secondary mt-4">Back to Home</a>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Handle approve buttons with override detection
+    {% for req in requests %}
+        const approveBtn{{ loop.index }} = document.getElementById('approveBtn{{ loop.index }}');
+        const approveForm{{ loop.index }} = document.getElementById('approveForm{{ loop.index }}');
+        const overrideInput{{ loop.index }} = document.getElementById('override{{ loop.index }}');
+        const overrideModal{{ loop.index }} = new (window.bootstrap ? window.bootstrap.Modal : jQuery.fn.modal)(document.getElementById('overrideModal{{ loop.index }}'));
+        const confirmOverrideBtn{{ loop.index }} = document.getElementById('confirmOverrideBtn{{ loop.index }}');
+        
+        if (approveBtn{{ loop.index }}) {
+            approveBtn{{ loop.index }}.addEventListener('click', function(e) {
+                e.preventDefault();
+                
+                // Try to submit the form
+                const formData = new FormData(approveForm{{ loop.index }});
+                
+                fetch(approveForm{{ loop.index }}.action, {
+                    method: 'POST',
+                    body: formData
+                })
+                .then(response => {
+                    if (response.status === 409) {
+                        // Conflict - instrument already checked out
+                        return response.json().then(data => {
+                            document.getElementById('overrideMessage{{ loop.index }}').textContent = data.message;
+                            overrideModal{{ loop.index }}.show();
+                            throw new Error('override_needed');
+                        });
+                    } else if (response.ok) {
+                        window.location.href = approveForm{{ loop.index }}.action.replace('/approve', '');
+                    } else {
+                        throw new Error('Request failed');
+                    }
+                })
+                .catch(error => {
+                    if (error.message !== 'override_needed') {
+                        alert('Error: ' + error.message);
+                    }
+                });
+            });
+            
+            if (confirmOverrideBtn{{ loop.index }}) {
+                confirmOverrideBtn{{ loop.index }}.addEventListener('click', function() {
+                    overrideInput{{ loop.index }}.value = 'true';
+                    overrideModal{{ loop.index }}.hide();
+                    approveForm{{ loop.index }}.submit();
+                });
+            }
+        }
+    {% endfor %}
+});
+</script>
+{% endblock %}
