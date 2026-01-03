@@ -1,0 +1,397 @@
+{% extends "admin_base.html" %}
+
+{% block title %}Check In Instruments - {{ config.APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="page-header">
+                <h2><i class="fas fa-sign-in-alt"></i> Check In Instruments</h2>
+                <p class="text-muted">Check in returned instruments and manage graduating students</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filter Options -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-body">
+                    <div class="row align-items-end">
+                        <div class="col-md-4">
+                            <label for="searchBox" class="font-weight-bold">
+                                <i class="fas fa-search"></i> Search
+                            </label>
+                            <input type="text" id="searchBox" class="form-control" placeholder="Search by UUID, student, brand...">
+                        </div>
+                        <div class="col-md-3">
+                            <label for="graduationFilter" class="font-weight-bold">
+                                <i class="fas fa-graduation-cap"></i> Graduation Year
+                            </label>
+                            <select id="graduationFilter" class="form-control">
+                                <option value="all">All Students</option>
+                                <option value="2026" selected>Graduating 2026 (Current Year)</option>
+                                <option value="2027">Graduating 2027</option>
+                                <option value="2025">Graduated 2025</option>
+                                <option value="other">Other Years</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <button id="bulkCheckInBtn" class="btn btn-success btn-block" style="margin-top: 8px;">
+                                <i class="fas fa-check-double"></i> Bulk Check In Selected
+                            </button>
+                        </div>
+                        <div class="col-md-2">
+                            <div class="info-badge">
+                                <strong id="checkedOutCount">{{ checked_out_count }}</strong> checked out
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Graduating Students Alert -->
+    {% if graduating_count > 0 %}
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="alert alert-warning">
+                <h5><i class="fas fa-graduation-cap"></i> Graduating Students Alert</h5>
+                <p class="mb-2">There are <strong>{{ graduating_count }}</strong> instruments checked out to students graduating in 2026.</p>
+                <button id="checkInAllGraduating" class="btn btn-warning btn-sm">
+                    <i class="fas fa-user-graduate"></i> Check In All Graduating Students (2026)
+                </button>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Checked Out Instruments Table -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-table"></i> Checked Out Instruments</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-hover" id="instrumentsTable">
+                            <thead>
+                                <tr>
+                                    <th width="50">
+                                        <input type="checkbox" id="selectAll" title="Select All">
+                                    </th>
+                                    <th>UUID</th>
+                                    <th>Instrument</th>
+                                    <th>Student Name</th>
+                                    <th>Student ID</th>
+                                    <th>Grad Year</th>
+                                    <th>Condition</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for instrument in instruments %}
+                                {% if instrument.checked_out == 'Yes' %}
+                                <tr class="instrument-row" 
+                                    data-grad-year="{{ instrument.grad_year or '' }}"
+                                    data-search="{{ (instrument.uuid + ' ' + instrument.brand + ' ' + instrument.instrument_type + ' ' + (instrument.student_name or '') + ' ' + (instrument.student_id or ''))|lower }}">
+                                    <td>
+                                        <input type="checkbox" class="instrument-checkbox" value="{{ instrument.uuid }}">
+                                    </td>
+                                    <td>
+                                        <strong>{{ instrument.uuid }}</strong>
+                                    </td>
+                                    <td>
+                                        {{ instrument.brand }} {{ instrument.instrument_type }}
+                                        {% if instrument.serial_number %}
+                                        <br><small class="text-muted">SN: {{ instrument.serial_number }}</small>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {{ instrument.student_name or '-' }}
+                                    </td>
+                                    <td>
+                                        {{ instrument.student_id or '-' }}
+                                    </td>
+                                    <td>
+                                        {% if instrument.grad_year %}
+                                            {% if instrument.grad_year == '2026' %}
+                                                <span class="badge badge-warning">
+                                                    <i class="fas fa-graduation-cap"></i> {{ instrument.grad_year }}
+                                                </span>
+                                            {% else %}
+                                                <span class="badge badge-secondary">{{ instrument.grad_year }}</span>
+                                            {% endif %}
+                                        {% else %}
+                                            <span class="text-muted">-</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <span class="badge badge-info">{{ instrument.condition or 'Unknown' }}</span>
+                                    </td>
+                                    <td>
+                                        <button class="btn btn-sm btn-success check-in-btn" data-uuid="{{ instrument.uuid }}">
+                                            <i class="fas fa-check"></i> Check In
+                                        </button>
+                                        <a href="/instruments/{{ instrument.uuid }}/history" class="btn btn-sm btn-info" target="_blank">
+                                            <i class="fas fa-history"></i>
+                                        </a>
+                                    </td>
+                                </tr>
+                                {% endif %}
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div id="noResults" class="text-center text-muted py-4" style="display: none;">
+                        <i class="fas fa-search fa-3x mb-3"></i>
+                        <p>No instruments found matching your filters.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .page-header {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        padding: 2rem;
+        border-radius: 10px;
+        margin-bottom: 1rem;
+    }
+
+    .page-header h2 {
+        margin: 0;
+        font-weight: 700;
+    }
+
+    .page-header p {
+        margin: 0.5rem 0 0 0;
+        opacity: 0.9;
+    }
+
+    .info-badge {
+        background: #f8f9fa;
+        padding: 0.75rem;
+        border-radius: 8px;
+        text-align: center;
+        border: 2px solid #e9ecef;
+        margin-top: 8px;
+    }
+
+    .info-badge strong {
+        font-size: 1.5rem;
+        color: #667eea;
+        display: block;
+    }
+
+    .instrument-row {
+        transition: background-color 0.2s;
+    }
+
+    .instrument-row:hover {
+        background-color: #f8f9fa;
+    }
+
+    .card {
+        border: none;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+        border-radius: 10px;
+    }
+
+    .card-header {
+        background: white;
+        border-bottom: 2px solid #f0f0f0;
+        padding: 1.25rem;
+        border-radius: 10px 10px 0 0 !important;
+    }
+
+    .table thead th {
+        border-bottom: 2px solid #667eea;
+        color: #667eea;
+        font-weight: 600;
+        text-transform: uppercase;
+        font-size: 0.85rem;
+    }
+
+    .badge-warning {
+        background-color: #ffc107;
+        color: #000;
+        font-weight: 600;
+        padding: 0.4rem 0.6rem;
+    }
+
+    .alert-warning {
+        border-left: 4px solid #ffc107;
+        background-color: #fff3cd;
+        border-radius: 8px;
+    }
+
+    .alert-warning h5 {
+        color: #856404;
+        font-weight: 700;
+    }
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const searchBox = document.getElementById('searchBox');
+    const gradFilter = document.getElementById('graduationFilter');
+    const selectAll = document.getElementById('selectAll');
+    const bulkCheckInBtn = document.getElementById('bulkCheckInBtn');
+    const checkInAllGraduating = document.getElementById('checkInAllGraduating');
+    const table = document.getElementById('instrumentsTable');
+    const tbody = table.querySelector('tbody');
+    const noResults = document.getElementById('noResults');
+
+    // Filter functionality
+    function filterTable() {
+        const searchTerm = searchBox.value.toLowerCase();
+        const gradYear = gradFilter.value;
+        const rows = tbody.querySelectorAll('.instrument-row');
+        let visibleCount = 0;
+
+        rows.forEach(row => {
+            const searchData = row.dataset.search;
+            const rowGradYear = row.dataset.gradYear;
+            
+            let showSearch = !searchTerm || searchData.includes(searchTerm);
+            let showGrad = true;
+
+            if (gradYear === 'all') {
+                showGrad = true;
+            } else if (gradYear === '2026') {
+                showGrad = rowGradYear === '2026';
+            } else if (gradYear === 'other') {
+                showGrad = rowGradYear && rowGradYear !== '2026' && rowGradYear !== '2027' && rowGradYear !== '2025';
+            } else {
+                showGrad = rowGradYear === gradYear;
+            }
+
+            if (showSearch && showGrad) {
+                row.style.display = '';
+                visibleCount++;
+            } else {
+                row.style.display = 'none';
+            }
+        });
+
+        // Show/hide no results message
+        if (visibleCount === 0) {
+            table.style.display = 'none';
+            noResults.style.display = 'block';
+        } else {
+            table.style.display = '';
+            noResults.style.display = 'none';
+        }
+    }
+
+    searchBox.addEventListener('input', filterTable);
+    gradFilter.addEventListener('change', filterTable);
+
+    // Select all functionality
+    selectAll.addEventListener('change', function() {
+        const checkboxes = tbody.querySelectorAll('.instrument-checkbox');
+        checkboxes.forEach(cb => {
+            const row = cb.closest('.instrument-row');
+            if (row.style.display !== 'none') {
+                cb.checked = selectAll.checked;
+            }
+        });
+    });
+
+    // Single check-in
+    tbody.addEventListener('click', function(e) {
+        if (e.target.classList.contains('check-in-btn') || e.target.closest('.check-in-btn')) {
+            const btn = e.target.closest('.check-in-btn');
+            const uuid = btn.dataset.uuid;
+            checkInInstrument(uuid);
+        }
+    });
+
+    // Bulk check-in selected
+    bulkCheckInBtn.addEventListener('click', function() {
+        const selected = Array.from(tbody.querySelectorAll('.instrument-checkbox:checked')).map(cb => cb.value);
+        
+        if (selected.length === 0) {
+            alert('Please select at least one instrument to check in.');
+            return;
+        }
+
+        if (confirm(`Check in ${selected.length} selected instrument(s)?`)) {
+            bulkCheckIn(selected);
+        }
+    });
+
+    // Check in all graduating students
+    if (checkInAllGraduating) {
+        checkInAllGraduating.addEventListener('click', function() {
+            const graduating = Array.from(tbody.querySelectorAll('.instrument-row[data-grad-year="2026"] .instrument-checkbox')).map(cb => cb.value);
+            
+            if (graduating.length === 0) {
+                alert('No instruments checked out to graduating students (2026).');
+                return;
+            }
+
+            if (confirm(`Check in ALL ${graduating.length} instrument(s) from students graduating in 2026?`)) {
+                bulkCheckIn(graduating);
+            }
+        });
+    }
+
+    function checkInInstrument(uuid) {
+        fetch('/admin/check-in-instrument', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ uuid: uuid })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                alert('Instrument checked in successfully!');
+                location.reload();
+            } else {
+                alert('Error: ' + (data.error || 'Failed to check in instrument'));
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('An error occurred while checking in the instrument.');
+        });
+    }
+
+    function bulkCheckIn(uuids) {
+        fetch('/admin/bulk-check-in', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ uuids: uuids })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                alert(`Successfully checked in ${data.count} instrument(s)!`);
+                location.reload();
+            } else {
+                alert('Error: ' + (data.error || 'Failed to check in instruments'));
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('An error occurred while checking in instruments.');
+        });
+    }
+
+    // Initialize filter on page load
+    filterTable();
+});
+</script>
+{% endblock %}

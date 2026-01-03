@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "admin_base.html" %}
 
 {% block title %}Instruments List{% endblock %}
 
@@ -13,7 +13,7 @@
                 <select class="form-control" id="brand" name="brand">
                     <option value="">All Brands</option>
                     {% for brand in brands %}
-                        <option value="{{ brand }}" {% if request.args.get('brand') == brand %}selected{% endif %}>{{ brand }}</option>
+                        <option value="{{ brand|e }}" {% if request.args.get('brand') == brand %}selected{% endif %}>{{ brand }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -23,7 +23,7 @@
                 <select class="form-control" id="instrument_type" name="instrument_type">
                     <option value="">All Types</option>
                     {% for instrument_type in types %}
-                        <option value="{{ instrument_type }}" {% if request.args.get('instrument_type') == instrument_type %}selected{% endif %}>{{ instrument_type }}</option>
+                        <option value="{{ instrument_type|e }}" {% if request.args.get('instrument_type') == instrument_type %}selected{% endif %}>{{ instrument_type }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -33,7 +33,7 @@
                 <select class="form-control" id="condition" name="condition">
                     <option value="">All Conditions</option>
                     {% for condition in conditions %}
-                        <option value="{{ condition }}" {% if request.args.get('condition') == condition %}selected{% endif %}>{{ condition }}</option>
+                        <option value="{{ condition|e }}" {% if request.args.get('condition') == condition %}selected{% endif %}>{{ condition }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -50,7 +50,7 @@
 
             <div class="form-group">
                 <label for="uuid">UUID (Barcode Number)</label>
-                <input type="text" class="form-control" id="uuid" name="uuid" placeholder="Enter or scan UUID" value="{{ request.args.get('uuid', '') }}">
+                <input type="text" class="form-control" id="uuid" name="uuid" placeholder="Enter or scan UUID" value="{{ request.args.get('uuid', '')|e }}">
             </div>
 
             <button type="submit" class="btn btn-primary">Apply Filters</button>
@@ -90,7 +90,7 @@
                     <div class="card-header" id="heading{{ loop.index }}">
                         <h5 class="mb-0">
                             <button class="btn btn-link" type="button" data-toggle="collapse" data-target="#collapse{{ loop.index }}" aria-expanded="false" aria-controls="collapse{{ loop.index }}">
-                                {{ instrument.brand }} {{ instrument.instrument_type }}: {{ instrument.uuid }}
+                                {{ instrument.brand|e }} {{ instrument.instrument_type|e }}: {{ instrument.uuid|e }}
                             </button>
                         </h5>
                     </div>
@@ -99,34 +99,36 @@
                     <div id="collapse{{ loop.index }}" class="collapse" aria-labelledby="heading{{ loop.index }}" data-parent="#instrumentsAccordion">
                         <div class="card-body">
                             <ul>
-                                <li><strong>Brand:</strong> {{ instrument.brand }}</li>
-                                <li><strong>Instrument Type:</strong> {{ instrument.instrument_type }}</li>
-                                <li><strong>UUID:</strong> {{ instrument.uuid }}</li>
-                                <li><strong>Serial Number:</strong> {{ instrument.serial_number }}</li>
-                                <li><strong>Condition:</strong> {{ instrument.condition }}</li>
-                                <li><strong>Checked Out:</strong> {{ instrument.checked_out }}</li>
-                                <li><strong>Location:</strong> {{ instrument.location }}</li>
-                                <li><strong>Student Name:</strong> {{ instrument.student_name }}</li>
-                                <li><strong>Graduation Year:</strong> {{ instrument.grad_year }}</li>
-                                <li><strong>Student ID:</strong> {{ instrument.student_id }}</li>
+                                <li><strong>Brand:</strong> {{ instrument.brand|e }}</li>
+                                <li><strong>Instrument Type:</strong> {{ instrument.instrument_type|e }}</li>
+                                <li><strong>UUID:</strong> {{ instrument.uuid|e }}</li>
+                                <li><strong>Serial Number:</strong> {{ instrument.serial_number|e }}</li>
+                                <li><strong>Condition:</strong> {{ instrument.condition|e }}</li>
+                                <li><strong>Checked Out:</strong> {{ instrument.checked_out|e }}</li>
+                                <li><strong>Location:</strong> {{ instrument.location|e }}</li>
+                                <li><strong>Student Name:</strong> {{ instrument.student_name|e }}</li>
+                                <li><strong>Graduation Year:</strong> {{ instrument.grad_year|e }}</li>
+                                <li><strong>Student ID:</strong> {{ instrument.student_id|e }}</li>
                                 <li>
                                     <strong>Notes:</strong>
-                                    <textarea class="form-control" rows="4" oninput="autoSaveNotes('{{ instrument.uuid }}', this.value)">
-                                        {{ instrument.notes }}
-                                    </textarea>
-                                    <small id="notes-save-status-{{ instrument.uuid }}" class="text-muted"></small>
+                                    <textarea class="form-control" rows="4" oninput="autoSaveNotes('{{ instrument.uuid|e }}', this.value)">
+{{ instrument.notes|e }}</textarea>
+                                    <small id="notes-save-status-{{ instrument.uuid|e }}" class="text-muted"></small>
                                 </li>                                
                                 <li>
                                     <strong>Images:</strong>
                                     {% if instrument.images %}
                                         {% for image in instrument.images.split(';') %}
-                                            <img src="{{ url_for('static', filename='uploads/' ~ image) }}" alt="Instrument Image" class="img-thumbnail" width="100">
+                                            <img src="{{ url_for('static', filename='uploads/' ~ image|e) }}" alt="Instrument Image" class="img-thumbnail" width="100">
                                         {% endfor %}
                                     {% else %}
                                         No Images
                                     {% endif %}
                                 </li>
                             </ul>
+
+                            <!-- Activity Metrics Container -->
+                            <div class="instrument-metrics-container" data-uuid="{{ instrument.uuid|e }}"></div>
 
                             <!-- View History, Edit and Delete buttons -->
                             <div class="mt-4">

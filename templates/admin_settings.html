@@ -1,0 +1,628 @@
+{% extends "admin_base.html" %}
+
+{% block title %}Settings - {{ config.APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row mb-4">
+        <div class="col-12">
+            <h2 class="page-title">
+                <i class="fas fa-cog"></i> Admin Settings
+            </h2>
+            <p class="text-muted">Configure security features and system settings</p>
+        </div>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="alert alert-{{ 'success' if category == 'success' else 'danger' }} alert-dismissible fade show">
+                    {{ message }}
+                    <button type="button" class="close" data-dismiss="alert">&times;</button>
+                </div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <form method="POST" action="/admin/settings">
+        <!-- Security Settings Section -->
+        <div class="settings-section">
+            <div class="section-header">
+                <i class="fas fa-shield-alt"></i> Security Settings
+            </div>
+            <div class="section-body">
+                <!-- Rate Limiting -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-clock"></i> Rate Limiting
+                        </h5>
+                        <p class="setting-description">
+                            Prevents brute force login attacks by limiting login attempts to 5 per 5 minutes.
+                            <span class="badge badge-danger">Recommended: Enabled</span>
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="rateLimiting" 
+                                   name="SECURITY_RATE_LIMITING_ENABLED" 
+                                   {% if current_settings.SECURITY_RATE_LIMITING_ENABLED %}checked{% endif %}>
+                            <label class="custom-control-label" for="rateLimiting">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Strong Passwords -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-key"></i> Strong Password Requirements
+                        </h5>
+                        <p class="setting-description">
+                            Enforces 8+ character passwords with uppercase, lowercase, and numbers.
+                            When disabled, only 6 character minimum is required.
+                            <span class="badge badge-danger">Recommended: Enabled</span>
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="strongPasswords" 
+                                   name="SECURITY_STRONG_PASSWORDS"
+                                   {% if current_settings.SECURITY_STRONG_PASSWORDS %}checked{% endif %}>
+                            <label class="custom-control-label" for="strongPasswords">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- CSV Injection Protection -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-file-csv"></i> CSV Injection Protection
+                        </h5>
+                        <p class="setting-description">
+                            Escapes special characters (=, +, -, @) in CSV exports to prevent formula injection attacks.
+                            <span class="badge badge-danger">Recommended: Enabled</span>
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="csvEscaping" 
+                                   name="SECURITY_CSV_ESCAPING"
+                                   {% if current_settings.SECURITY_CSV_ESCAPING %}checked{% endif %}>
+                            <label class="custom-control-label" for="csvEscaping">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Input Validation -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-check-circle"></i> Input Validation
+                        </h5>
+                        <p class="setting-description">
+                            Validates UUIDs (3-50 chars), names (letters/spaces only), and limits notes to 500 characters.
+                            <span class="badge badge-warning">Recommended: Enabled</span>
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="inputValidation" 
+                                   name="SECURITY_INPUT_VALIDATION"
+                                   {% if current_settings.SECURITY_INPUT_VALIDATION %}checked{% endif %}>
+                            <label class="custom-control-label" for="inputValidation">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- File Upload Security -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-upload"></i> File Upload Security
+                        </h5>
+                        <p class="setting-description">
+                            Validates actual file types using MIME type checking, not just file extensions.
+                            Limits uploads to 50MB.
+                            <span class="badge badge-warning">Recommended: Enabled</span>
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="fileValidation" 
+                                   name="SECURITY_VALIDATE_FILE_TYPES"
+                                   {% if current_settings.SECURITY_VALIDATE_FILE_TYPES %}checked{% endif %}>
+                            <label class="custom-control-label" for="fileValidation">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Secure Sessions -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-lock"></i> Secure Session Cookies
+                        </h5>
+                        <p class="setting-description">
+                            Protects session cookies with HttpOnly, Secure (HTTPS), and SameSite flags.
+                            Disable "Secure" flag if not using HTTPS.
+                            <span class="badge badge-danger">Recommended: Enabled</span>
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="secureSessions" 
+                                   name="SECURITY_SECURE_SESSIONS"
+                                   {% if current_settings.SECURITY_SECURE_SESSIONS %}checked{% endif %}>
+                            <label class="custom-control-label" for="secureSessions">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Email Normalization -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-at"></i> Email Normalization
+                        </h5>
+                        <p class="setting-description">
+                            Converts all emails to lowercase to prevent duplicate accounts with different cases.
+                            (User@Example.COM = user@example.com)
+                            <span class="badge badge-info">Recommended: Enabled</span>
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="emailNormalization" 
+                                   name="SECURITY_NORMALIZE_EMAILS"
+                                   {% if current_settings.SECURITY_NORMALIZE_EMAILS %}checked{% endif %}>
+                            <label class="custom-control-label" for="emailNormalization">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Dropdown Deduplication -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-list"></i> Dropdown Deduplication
+                        </h5>
+                        <p class="setting-description">
+                            Case-insensitive deduplication of dropdown values.
+                            ("Violin" and "violin" appear as one entry)
+                            <span class="badge badge-info">Recommended: Enabled</span>
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="dropdownDedup" 
+                                   name="SECURITY_DEDUPLICATE_DROPDOWNS"
+                                   {% if current_settings.SECURITY_DEDUPLICATE_DROPDOWNS %}checked{% endif %}>
+                            <label class="custom-control-label" for="dropdownDedup">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Integration Settings Section -->
+        <div class="settings-section">
+            <div class="section-header">
+                <i class="fas fa-plug"></i> Integration Settings
+            </div>
+            <div class="section-body">
+                <!-- Google Sheets -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fab fa-google"></i> Google Sheets Integration
+                        </h5>
+                        <p class="setting-description">
+                            Enable automatic backup and restore with Google Sheets.
+                            Requires service account configuration.
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="googleSheets" 
+                                   name="GOOGLE_SHEETS_ENABLED"
+                                   {% if current_settings.GOOGLE_SHEETS_ENABLED %}checked{% endif %}>
+                            <label class="custom-control-label" for="googleSheets">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Email Notifications -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-envelope"></i> Email Notifications
+                        </h5>
+                        <p class="setting-description">
+                            Send email notifications for checkout requests.
+                            Requires SMTP configuration.
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="emailNotifications" 
+                                   name="EMAIL_ENABLED"
+                                   {% if current_settings.EMAIL_ENABLED %}checked{% endif %}>
+                            <label class="custom-control-label" for="emailNotifications">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Feature Settings Section -->
+        <div class="settings-section">
+            <div class="section-header">
+                <i class="fas fa-magic"></i> Feature Settings
+            </div>
+            <div class="section-body">
+                <!-- Audit Logging -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-clipboard-list"></i> Audit Logging
+                        </h5>
+                        <p class="setting-description">
+                            Track all admin actions (delete, edit, approve, deny) in a separate audit log file.
+                            <span class="badge badge-info">Recommended: Enabled</span>
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="auditLogging" 
+                                   name="audit_logging_enabled"
+                                   {% if feature_settings.audit_logging_enabled %}checked{% endif %}>
+                            <label class="custom-control-label" for="auditLogging">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- CSV Formula Escaping (Enhanced) -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-shield-virus"></i> Enhanced CSV Formula Protection
+                        </h5>
+                        <p class="setting-description">
+                            Additional CSV injection protection that prepends single quote to values starting with =, +, -, @, etc.
+                            Works alongside basic CSV escaping.
+                            <span class="badge badge-danger">Recommended: Enabled</span>
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="csvFormulaEscaping" 
+                                   name="csv_formula_escaping_enabled"
+                                   {% if feature_settings.csv_formula_escaping_enabled %}checked{% endif %}>
+                            <label class="custom-control-label" for="csvFormulaEscaping">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Export Functionality -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-download"></i> Export Functionality
+                        </h5>
+                        <p class="setting-description">
+                            Allow administrators to export instruments, users, and checkout history as CSV files.
+                            Accessible via Settings page.
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="exportFunctionality" 
+                                   name="export_functionality_enabled"
+                                   {% if feature_settings.export_functionality_enabled %}checked{% endif %}>
+                            <label class="custom-control-label" for="exportFunctionality">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Activity Metrics -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-chart-line"></i> Activity Metrics
+                        </h5>
+                        <p class="setting-description">
+                            Display checkout count and last checkout date on instrument cards.
+                            Helps track popular instruments and usage patterns.
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="activityMetrics" 
+                                   name="activity_metrics_enabled"
+                                   {% if feature_settings.activity_metrics_enabled %}checked{% endif %}>
+                            <label class="custom-control-label" for="activityMetrics">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Confirmation Dialogs -->
+                <div class="setting-item">
+                    <div class="setting-info">
+                        <h5 class="setting-title">
+                            <i class="fas fa-exclamation-triangle"></i> Confirmation Dialogs
+                        </h5>
+                        <p class="setting-description">
+                            Show "Are you sure?" confirmation dialogs before delete and other critical actions.
+                            Prevents accidental deletions.
+                        </p>
+                    </div>
+                    <div class="setting-control">
+                        <div class="custom-control custom-switch">
+                            <input type="checkbox" class="custom-control-input" id="confirmationDialogs" 
+                                   name="confirmation_dialogs_enabled"
+                                   {% if feature_settings.confirmation_dialogs_enabled %}checked{% endif %}>
+                            <label class="custom-control-label" for="confirmationDialogs">
+                                <span class="toggle-on">Enabled</span>
+                                <span class="toggle-off">Disabled</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Export Actions (if enabled) -->
+        {% if feature_settings.export_functionality_enabled %}
+        <div class="settings-section">
+            <div class="section-header">
+                <i class="fas fa-file-export"></i> Quick Export
+            </div>
+            <div class="section-body">
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <a href="{{ url_for('export_instruments') }}" class="btn btn-outline-success btn-block btn-lg">
+                            <i class="fas fa-download"></i> Export Instruments
+                        </a>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <a href="{{ url_for('export_users') }}" class="btn btn-outline-success btn-block btn-lg">
+                            <i class="fas fa-download"></i> Export Users
+                        </a>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <a href="{{ url_for('export_checkout_history') }}" class="btn btn-outline-success btn-block btn-lg">
+                            <i class="fas fa-download"></i> Export Checkout History
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Audit Log Viewer (if enabled) -->
+        {% if feature_settings.audit_logging_enabled %}
+        <div class="settings-section">
+            <div class="section-header">
+                <i class="fas fa-history"></i> Recent Audit Log (Last 50 Entries)
+            </div>
+            <div class="section-body">
+                <div style="max-height: 400px; overflow-y: auto; background: #f8f9fa; padding: 15px; border-radius: 5px; font-family: monospace; font-size: 0.85rem;">
+                    {% if audit_entries %}
+                        {% for entry in audit_entries[:50] %}
+                        <div style="padding: 5px 0; border-bottom: 1px solid #dee2e6;">{{ entry.strip() }}</div>
+                        {% endfor %}
+                    {% else %}
+                        <p class="text-muted mb-0">No audit entries yet</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Action Buttons -->
+        <div class="text-right mt-4 mb-5">
+            <a href="/admin" class="btn btn-secondary btn-lg mr-2">
+                <i class="fas fa-times"></i> Cancel
+            </a>
+            <button type="submit" class="btn btn-primary btn-lg">
+                <i class="fas fa-save"></i> Save Settings
+            </button>
+        </div>
+    </form>
+</div>
+
+<style>
+    .page-title {
+        font-size: 2rem;
+        font-weight: 700;
+        color: var(--primary-color);
+        margin-bottom: 0.5rem;
+    }
+
+    .settings-section {
+        background: white;
+        border-radius: 10px;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        margin-bottom: 2rem;
+        overflow: hidden;
+    }
+
+    .section-header {
+        background: linear-gradient(135deg, #2c3e50, #34495e);
+        color: white;
+        padding: 1.25rem 1.5rem;
+        font-size: 1.25rem;
+        font-weight: 600;
+    }
+
+    .section-header i {
+        margin-right: 0.5rem;
+    }
+
+    .section-body {
+        padding: 1.5rem;
+    }
+
+    .setting-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 1.5rem;
+        border-bottom: 1px solid #e9ecef;
+        transition: background-color 0.2s ease;
+    }
+
+    .setting-item:last-child {
+        border-bottom: none;
+    }
+
+    .setting-item:hover {
+        background-color: #f8f9fa;
+    }
+
+    .setting-info {
+        flex: 1;
+        margin-right: 2rem;
+    }
+
+    .setting-title {
+        font-size: 1.1rem;
+        font-weight: 600;
+        color: #2c3e50;
+        margin-bottom: 0.5rem;
+    }
+
+    .setting-title i {
+        color: #3498db;
+        margin-right: 0.5rem;
+    }
+
+    .setting-description {
+        color: #7f8c8d;
+        margin-bottom: 0;
+        line-height: 1.6;
+    }
+
+    .setting-control {
+        flex-shrink: 0;
+    }
+
+    .custom-switch {
+        padding-left: 0;
+    }
+
+    .custom-switch .custom-control-label {
+        cursor: pointer;
+        padding-left: 4rem;
+        line-height: 2rem;
+        font-weight: 600;
+    }
+
+    .custom-switch .custom-control-label::before {
+        width: 3.5rem;
+        height: 2rem;
+        border-radius: 2rem;
+        background-color: #dc3545;
+        border: none;
+        left: -4rem;
+        top: 0;
+    }
+
+    .custom-switch .custom-control-label::after {
+        width: 1.6rem;
+        height: 1.6rem;
+        border-radius: 50%;
+        background-color: white;
+        left: calc(-4rem + 0.2rem);
+        top: 0.2rem;
+        box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+    }
+
+    .custom-switch .custom-control-input:checked ~ .custom-control-label::before {
+        background-color: #27ae60;
+    }
+
+    .custom-switch .custom-control-input:checked ~ .custom-control-label::after {
+        transform: translateX(1.5rem);
+    }
+
+    .toggle-off {
+        color: #dc3545;
+    }
+
+    .toggle-on {
+        color: #27ae60;
+        display: none;
+    }
+
+    .custom-switch .custom-control-input:checked ~ .custom-control-label .toggle-off {
+        display: none;
+    }
+
+    .custom-switch .custom-control-input:checked ~ .custom-control-label .toggle-on {
+        display: inline;
+    }
+
+    .badge {
+        font-size: 0.75rem;
+        padding: 0.35rem 0.6rem;
+        font-weight: 600;
+    }
+
+    @media (max-width: 768px) {
+        .setting-item {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+
+        .setting-info {
+            margin-right: 0;
+            margin-bottom: 1rem;
+        }
+    }
+</style>
+{% endblock %}

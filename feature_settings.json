@@ -1,0 +1,7 @@
+{
+  "audit_logging_enabled": true,
+  "csv_formula_escaping_enabled": true,
+  "export_functionality_enabled": true,
+  "activity_metrics_enabled": true,
+  "confirmation_dialogs_enabled": true
+}

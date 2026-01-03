@@ -1,0 +1,490 @@
+{% extends "admin_base.html" %}
+
+{% block title %}Dashboard - {{ config.APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Welcome Section -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="welcome-card">
+                <h2 class="welcome-title">
+                    <i class="fas fa-tachometer-alt"></i> Welcome back, {{ user }}!
+                </h2>
+                <p class="welcome-subtitle">Here's an overview of your instrument inventory</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Stats -->
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="stat-card stat-primary">
+                <div class="stat-icon">
+                    <i class="fas fa-guitar"></i>
+                </div>
+                <div class="stat-details">
+                    <h3 class="stat-number" id="totalInstruments">-</h3>
+                    <p class="stat-label">Total Instruments</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="stat-card stat-success">
+                <div class="stat-icon">
+                    <i class="fas fa-check-circle"></i>
+                </div>
+                <div class="stat-details">
+                    <h3 class="stat-number" id="availableInstruments">-</h3>
+                    <p class="stat-label">Available</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="stat-card stat-danger">
+                <div class="stat-icon">
+                    <i class="fas fa-times-circle"></i>
+                </div>
+                <div class="stat-details">
+                    <h3 class="stat-number" id="checkedOutInstruments">-</h3>
+                    <p class="stat-label">Checked Out</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="stat-card stat-warning">
+                <div class="stat-icon">
+                    <i class="fas fa-clipboard-list"></i>
+                </div>
+                <div class="stat-details">
+                    <h3 class="stat-number" id="pendingRequests">-</h3>
+                    <p class="stat-label">Pending Requests</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Actions -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="quick-actions-card">
+                <h4 class="section-title"><i class="fas fa-bolt"></i> Quick Actions</h4>
+                <div class="row mt-3">
+                    <div class="col-md-3 mb-3">
+                        <a href="/admin/add-instrument" class="action-btn action-primary">
+                            <i class="fas fa-plus-circle"></i>
+                            <span>Add Instrument</span>
+                        </a>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <a href="/admin/instruments" class="action-btn action-info">
+                            <i class="fas fa-list"></i>
+                            <span>View Instruments</span>
+                        </a>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <a href="/admin/checkout-requests" class="action-btn action-warning">
+                            <i class="fas fa-clipboard-check"></i>
+                            <span>Checkout Requests</span>
+                        </a>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <a href="/admin/settings" class="action-btn action-secondary">
+                            <i class="fas fa-cog"></i>
+                            <span>Settings</span>
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Storage Management Section (if enabled) -->
+    {% if config.STORAGE_MANAGEMENT_ENABLED and storage_info %}
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="activity-card">
+                <h4 class="section-title"><i class="fas fa-hdd"></i> Storage Management</h4>
+                
+                <!-- Storage Warnings -->
+                {% if storage_info.warnings %}
+                <div class="alert alert-warning mb-3">
+                    {% for warning in storage_info.warnings %}
+                    <div>{{ warning }}</div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                
+                <div class="row">
+                    <!-- Google Drive Storage -->
+                    <div class="col-md-6 mb-3">
+                        <div class="storage-info-box">
+                            <h6><i class="fab fa-google-drive"></i> Google Drive</h6>
+                            <div class="progress mb-2" style="height: 25px;">
+                                <div class="progress-bar {% if storage_info.drive.percent_used >= 90 %}bg-danger{% elif storage_info.drive.percent_used >= 80 %}bg-warning{% else %}bg-success{% endif %}" 
+                                     role="progressbar" 
+                                     style="width: {{ storage_info.drive.percent_used }}%"
+                                     aria-valuenow="{{ storage_info.drive.percent_used }}" 
+                                     aria-valuemin="0" 
+                                     aria-valuemax="100">
+                                    {{ storage_info.drive.percent_used }}%
+                                </div>
+                            </div>
+                            <div class="storage-details">
+                                <small>
+                                    <strong>Used:</strong> {{ storage_info.drive.used_gb }} GB / {{ storage_info.drive.total_gb }} GB<br>
+                                    <strong>Free:</strong> {{ storage_info.drive.free_gb }} GB<br>
+                                    <strong>Cloud Files:</strong> {{ storage_info.file_counts.cloud_references }} references
+                                </small>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Local Storage -->
+                    <div class="col-md-6 mb-3">
+                        <div class="storage-info-box">
+                            <h6><i class="fas fa-server"></i> Local Storage</h6>
+                            <div class="progress mb-2" style="height: 25px;">
+                                <div class="progress-bar {% if storage_info.local.free_gb < 5 %}bg-danger{% elif storage_info.local.free_gb < 10 %}bg-warning{% else %}bg-success{% endif %}" 
+                                     role="progressbar" 
+                                     style="width: {{ storage_info.local.percent_used }}%"
+                                     aria-valuenow="{{ storage_info.local.percent_used }}" 
+                                     aria-valuemin="0" 
+                                     aria-valuemax="100">
+                                    {{ storage_info.local.percent_used }}%
+                                </div>
+                            </div>
+                            <div class="storage-details">
+                                <small>
+                                    <strong>Used:</strong> {{ storage_info.local.used_gb }} GB / {{ storage_info.local.total_gb }} GB<br>
+                                    <strong>Free:</strong> {{ storage_info.local.free_gb }} GB<br>
+                                    <strong>Local Compressed:</strong> {{ storage_info.file_counts.local_compressed }} images
+                                </small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Recommendations -->
+                {% if storage_info.recommendations %}
+                <div class="mt-3">
+                    <h6>Recommendations:</h6>
+                    <ul class="mb-0">
+                        {% for rec in storage_info.recommendations %}
+                        <li><small>{{ rec }}</small></li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Recent Activity (Placeholder) -->
+    <div class="row">
+        <div class="col-md-8">
+            <div class="activity-card">
+                <h4 class="section-title"><i class="fas fa-history"></i> Recent Activity</h4>
+                <div class="activity-list">
+                    <p class="text-muted text-center py-4">Activity tracking coming soon...</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="activity-card">
+                <h4 class="section-title"><i class="fas fa-info-circle"></i> System Info</h4>
+                <div class="system-info">
+                    <div class="info-item">
+                        <span class="info-label">Google Sheets:</span>
+                        <span class="info-value {% if config.GOOGLE_SHEETS_ENABLED %}text-success{% else %}text-danger{% endif %}">
+                            {% if config.GOOGLE_SHEETS_ENABLED %}Enabled{% else %}Disabled{% endif %}
+                        </span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Email Notifications:</span>
+                        <span class="info-value {% if config.EMAIL_ENABLED %}text-success{% else %}text-danger{% endif %}">
+                            {% if config.EMAIL_ENABLED %}Enabled{% else %}Disabled{% endif %}
+                        </span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Rate Limiting:</span>
+                        <span class="info-value {% if config.SECURITY_RATE_LIMITING_ENABLED %}text-success{% else %}text-danger{% endif %}">
+                            {% if config.SECURITY_RATE_LIMITING_ENABLED %}Enabled{% else %}Disabled{% endif %}
+                        </span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Input Validation:</span>
+                        <span class="info-value {% if config.SECURITY_INPUT_VALIDATION %}text-success{% else %}text-danger{% endif %}">
+                            {% if config.SECURITY_INPUT_VALIDATION %}Enabled{% else %}Disabled{% endif %}
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .welcome-card {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        padding: 2rem;
+        border-radius: 15px;
+        box-shadow: 0 5px 20px rgba(102, 126, 234, 0.3);
+    }
+
+    .welcome-title {
+        font-size: 2rem;
+        font-weight: 700;
+        margin-bottom: 0.5rem;
+    }
+
+    .welcome-subtitle {
+        font-size: 1.1rem;
+        opacity: 0.95;
+        margin: 0;
+    }
+
+    .stat-card {
+        background: white;
+        border-radius: 15px;
+        padding: 1.5rem;
+        box-shadow: 0 5px 15px rgba(0,0,0,0.05);
+        display: flex;
+        align-items: center;
+        transition: transform 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .stat-card:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+    }
+
+    .stat-icon {
+        width: 70px;
+        height: 70px;
+        border-radius: 15px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 2rem;
+        margin-right: 1.5rem;
+    }
+
+    .stat-primary .stat-icon {
+        background: rgba(52, 152, 219, 0.1);
+        color: #3498db;
+    }
+
+    .stat-success .stat-icon {
+        background: rgba(39, 174, 96, 0.1);
+        color: #27ae60;
+    }
+
+    .stat-danger .stat-icon {
+        background: rgba(231, 76, 60, 0.1);
+        color: #e74c3c;
+    }
+
+    .stat-warning .stat-icon {
+        background: rgba(243, 156, 18, 0.1);
+        color: #f39c12;
+    }
+
+    .stat-details {
+        flex: 1;
+    }
+
+    .stat-number {
+        font-size: 2.5rem;
+        font-weight: 800;
+        margin: 0;
+        color: var(--primary-color);
+    }
+
+    .stat-label {
+        font-size: 0.95rem;
+        color: #7f8c8d;
+        margin: 0;
+    }
+
+    .quick-actions-card, .activity-card {
+        background: white;
+        border-radius: 15px;
+        padding: 2rem;
+        box-shadow: 0 5px 15px rgba(0,0,0,0.05);
+    }
+
+    .section-title {
+        font-size: 1.25rem;
+        font-weight: 700;
+        color: var(--primary-color);
+        margin-bottom: 0;
+    }
+
+    .action-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 2rem 1rem;
+        border-radius: 15px;
+        text-decoration: none;
+        transition: all 0.3s ease;
+        border: 2px solid transparent;
+    }
+
+    .action-btn i {
+        font-size: 2.5rem;
+        margin-bottom: 1rem;
+    }
+
+    .action-btn span {
+        font-weight: 600;
+        font-size: 1rem;
+    }
+
+    .action-primary {
+        background: rgba(52, 152, 219, 0.1);
+        color: #3498db;
+    }
+
+    .action-primary:hover {
+        background: #3498db;
+        color: white;
+        transform: translateY(-5px);
+        box-shadow: 0 10px 20px rgba(52, 152, 219, 0.3);
+        text-decoration: none;
+    }
+
+    .action-info {
+        background: rgba(52, 152, 219, 0.1);
+        color: #3498db;
+    }
+
+    .action-info:hover {
+        background: #5dade2;
+        color: white;
+        transform: translateY(-5px);
+        box-shadow: 0 10px 20px rgba(93, 173, 226, 0.3);
+        text-decoration: none;
+    }
+
+    .action-warning {
+        background: rgba(243, 156, 18, 0.1);
+        color: #f39c12;
+    }
+
+    .action-warning:hover {
+        background: #f39c12;
+        color: white;
+        transform: translateY(-5px);
+        box-shadow: 0 10px 20px rgba(243, 156, 18, 0.3);
+        text-decoration: none;
+    }
+
+    .action-secondary {
+        background: rgba(149, 165, 166, 0.1);
+        color: #95a5a6;
+    }
+
+    .action-secondary:hover {
+        background: #95a5a6;
+        color: white;
+        transform: translateY(-5px);
+        box-shadow: 0 10px 20px rgba(149, 165, 166, 0.3);
+        text-decoration: none;
+    }
+
+    .system-info {
+        margin-top: 1rem;
+    }
+
+    .info-item {
+        display: flex;
+        justify-content: space-between;
+        padding: 0.75rem 0;
+        border-bottom: 1px solid #ecf0f1;
+    }
+
+    .info-item:last-child {
+        border-bottom: none;
+    }
+
+    .info-label {
+        font-weight: 600;
+        color: var(--primary-color);
+    }
+
+    .info-value {
+        font-weight: 600;
+    }
+    
+    .storage-info-box {
+        background: #f8f9fa;
+        padding: 1.5rem;
+        border-radius: 10px;
+        border: 1px solid #e9ecef;
+    }
+    
+    .storage-info-box h6 {
+        color: #495057;
+        font-weight: 600;
+        margin-bottom: 1rem;
+    }
+    
+    .storage-info-box .fab.fa-google-drive {
+        color: #4285F4;
+    }
+    
+    .storage-info-box .fas.fa-server {
+        color: #6c757d;
+    }
+    
+    .storage-details {
+        margin-top: 0.5rem;
+        color: #6c757d;
+    }
+</style>
+
+<script>
+    // Load stats via AJAX
+    document.addEventListener('DOMContentLoaded', function() {
+        fetch('/api/dashboard-stats')
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('Network response was not ok');
+                }
+                return response.json();
+            })
+            .then(data => {
+                document.getElementById('totalInstruments').textContent = data.total || 0;
+                document.getElementById('availableInstruments').textContent = data.available || 0;
+                document.getElementById('checkedOutInstruments').textContent = data.checked_out || 0;
+                document.getElementById('pendingRequests').textContent = data.pending_requests || 0;
+            })
+            .catch(error => {
+                console.error('Error loading dashboard stats:', error);
+                // Fallback if API fails
+                document.getElementById('totalInstruments').textContent = 'N/A';
+                document.getElementById('availableInstruments').textContent = 'N/A';
+                document.getElementById('checkedOutInstruments').textContent = 'N/A';
+                document.getElementById('pendingRequests').textContent = 'N/A';
+            });
+        
+        // Auto-refresh stats every 30 seconds
+        setInterval(function() {
+            fetch('/api/dashboard-stats')
+                .then(response => response.json())
+                .then(data => {
+                    document.getElementById('totalInstruments').textContent = data.total || 0;
+                    document.getElementById('availableInstruments').textContent = data.available || 0;
+                    document.getElementById('checkedOutInstruments').textContent = data.checked_out || 0;
+                    document.getElementById('pendingRequests').textContent = data.pending_requests || 0;
+                })
+                .catch(error => console.error('Error refreshing stats:', error));
+        }, 30000);
+    });
+</script>
+{% endblock %}

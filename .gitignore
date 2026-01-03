@@ -10,8 +10,16 @@ checkout_history.csv
 logs/
 *.log
 
-# Configuration
-config.py
+# Configuration folder (contains sensitive data)
+config/
+# Note: config_example/ is NOT ignored - it's safe to commit
+
+# Legacy config files (if any remain in root)
+/config.py
+/config_server.py
+/config_security.py
+/config_integrations.py
+/config_landing_page.py
 
 # Google credentials (sensitive)
 google_ServiceAccount/
