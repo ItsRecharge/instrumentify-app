@@ -1,10 +1,6 @@
-# CSV files with user and instrument data
-users.csv
-instruments.csv
-checkout_requests.csv
-signup_codes.csv
-emailed_requests.csv
-checkout_history.csv
+# CSV files with user and instrument data (stored in data/ directory)
+data/
+*.csv
 
 # Log files
 logs/
@@ -21,14 +17,20 @@ config/
 /config_integrations.py
 /config_landing_page.py
 
+# Legacy app backups
+app_old_backup.py
+app_routes_legacy.py
+
 # Google credentials (sensitive)
 google_ServiceAccount/
 
 # Uploaded files
 static/uploads/
+uploads/
 
 # Python
 __pycache__/
+.venv/
 *.py[cod]
 *$py.class
 *.so

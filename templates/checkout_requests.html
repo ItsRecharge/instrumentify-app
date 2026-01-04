@@ -77,7 +77,8 @@
 
                         <!-- Action Buttons -->
                         <div class="mt-4 pt-2 border-top">
-                            <form method="POST" action="{{ url_for('approve_checkout', row_number=req.row_number) }}" id="approveForm{{ loop.index }}" style="display:inline;">
+                            <form method="POST" action="{{ url_for('checkout.approve_checkout', row_number=req.row_number) }}" id="approveForm{{ loop.index }}" style="display:inline;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                                 <input type="hidden" name="override" id="override{{ loop.index }}" value="false">
                                 <button type="button" class="btn btn-success btn-lg" id="approveBtn{{ loop.index }}" {% if not req.instrument_found %}disabled{% endif %}>✓ Approve Checkout</button>
                             </form>
@@ -97,7 +98,8 @@
                                 <span aria-hidden="true">&times;</span>
                             </button>
                         </div>
-                        <form method="POST" action="{{ url_for('deny_checkout', row_number=req.row_number) }}">
+                        <form method="POST" action="{{ url_for('checkout.deny_checkout', row_number=req.row_number) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                             <div class="modal-body">
                                 <div class="form-group">
                                     <label for="reason{{ loop.index }}">Reason for Denial (optional)</label>
@@ -138,7 +140,7 @@
     </div>
 {% endif %}
 
-<a href="{{ url_for('home') }}" class="btn btn-secondary mt-4">Back to Home</a>
+<a href="{{ url_for('admin.dashboard') }}" class="btn btn-secondary mt-4">Back to Home</a>
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {

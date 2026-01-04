@@ -3,153 +3,132 @@
 {% block title %}Instruments List{% endblock %}
 
 {% block content %}
+<h2 class="section-title mb-4"><i class="fas fa-list"></i> Instruments List</h2>
+
 <div class="row">
     <!-- Filters section on the left -->
-    <div class="col-md-3">
-        <h3>Filters</h3>
-        <form method="GET" action="{{ url_for('instruments') }}">
-            <div class="form-group">
-                <label for="brand">Brand</label>
-                <select class="form-control" id="brand" name="brand">
-                    <option value="">All Brands</option>
-                    {% for brand in brands %}
-                        <option value="{{ brand|e }}" {% if request.args.get('brand') == brand %}selected{% endif %}>{{ brand }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            
-            <div class="form-group">
-                <label for="instrument_type">Instrument Type</label>
-                <select class="form-control" id="instrument_type" name="instrument_type">
-                    <option value="">All Types</option>
-                    {% for instrument_type in types %}
-                        <option value="{{ instrument_type|e }}" {% if request.args.get('instrument_type') == instrument_type %}selected{% endif %}>{{ instrument_type }}</option>
-                    {% endfor %}
-                </select>
-            </div>
+    <div class="col-lg-3 mb-4">
+        <div class="filter-section">
+            <form method="GET" action="{{ url_for('instruments.list_instruments') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <div class="form-group">
+                    <label for="brand"><i class="fas fa-tag"></i> Brand</label>
+                    <select class="form-control" id="brand" name="brand">
+                        <option value="">All Brands</option>
+                        {% for brand in brands %}
+                            <option value="{{ brand|e }}" {% if request.args.get('brand') == brand %}selected{% endif %}>{{ brand }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label for="instrument_type"><i class="fas fa-guitar"></i> Type</label>
+                    <select class="form-control" id="instrument_type" name="instrument_type">
+                        <option value="">All Types</option>
+                        {% for instrument_type in types %}
+                            <option value="{{ instrument_type|e }}" {% if request.args.get('instrument_type') == instrument_type %}selected{% endif %}>{{ instrument_type }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
 
-            <div class="form-group">
-                <label for="condition">Condition</label>
-                <select class="form-control" id="condition" name="condition">
-                    <option value="">All Conditions</option>
-                    {% for condition in conditions %}
-                        <option value="{{ condition|e }}" {% if request.args.get('condition') == condition %}selected{% endif %}>{{ condition }}</option>
-                    {% endfor %}
-                </select>
-            </div>
+                <div class="form-group">
+                    <label for="condition"><i class="fas fa-star"></i> Condition</label>
+                    <select class="form-control" id="condition" name="condition">
+                        <option value="">All Conditions</option>
+                        {% for condition in conditions %}
+                            <option value="{{ condition|e }}" {% if request.args.get('condition') == condition %}selected{% endif %}>{{ condition }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
 
-            <!-- Checked Out filter (Yes/No) -->
-            <div class="form-group">
-                <label for="checked_out">Checked Out</label>
-                <select class="form-control" id="checked_out" name="checked_out">
-                    <option value="">All</option>
-                    <option value="Yes" {% if request.args.get('checked_out') == 'Yes' %}selected{% endif %}>Yes</option>
-                    <option value="No" {% if request.args.get('checked_out') == 'No' %}selected{% endif %}>No</option>
-                </select>
-            </div>
+                <div class="form-group">
+                    <label for="checked_out"><i class="fas fa-check-circle"></i> Status</label>
+                    <select class="form-control" id="checked_out" name="checked_out">
+                        <option value="">All</option>
+                        <option value="Yes" {% if request.args.get('checked_out') == 'Yes' %}selected{% endif %}>Checked Out</option>
+                        <option value="No" {% if request.args.get('checked_out') == 'No' %}selected{% endif %}>Available</option>
+                    </select>
+                </div>
 
-            <div class="form-group">
-                <label for="uuid">UUID (Barcode Number)</label>
-                <input type="text" class="form-control" id="uuid" name="uuid" placeholder="Enter or scan UUID" value="{{ request.args.get('uuid', '')|e }}">
-            </div>
+                <div class="form-group">
+                    <label for="uuid"><i class="fas fa-barcode"></i> UUID/Barcode</label>
+                    <input type="text" class="form-control" id="uuid" name="uuid" placeholder="Scan or enter UUID" value="{{ request.args.get('uuid', '')|e }}">
+                </div>
 
-            <button type="submit" class="btn btn-primary">Apply Filters</button>
-        </form>
+                <button type="submit" class="btn btn-primary btn-block">
+                    <i class="fas fa-search"></i> Apply Filters
+                </button>
+            </form>
+        </div>
     </div>
 
-    <!-- Instruments list and Sort By on the right -->
-    <div class="col-md-9">
-        <div class="d-flex justify-content-between align-items-center mb-4">
-            <h3>Instruments List</h3>
+    <!-- Instruments list on the right -->
+    <div class="col-lg-9">
+        <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+            <h3>{{ instruments|length }} Instrument{% if instruments|length != 1 %}s{% endif %}</h3>
             <div class="d-flex gap-2">
                 <!-- Backup/Restore buttons (only shown if Google Sheets is enabled) -->
                 {% if config.get('GOOGLE_SHEETS_ENABLED', False) %}
-                    <form method="POST" action="{{ url_for('backup_instruments') }}" style="display:inline;">
-                        <button type="submit" class="btn btn-info btn-sm" title="Backup to Google Sheets">💾 Backup</button>
+                    <form method="POST" action="{{ url_for('instruments.backup_instruments') }}" style="display:inline;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                        <button type="submit" class="btn btn-success btn-sm" title="Backup to Google Sheets">
+                            <i class="fas fa-cloud-upload-alt"></i> Backup
+                        </button>
                     </form>
-                    <button type="button" class="btn btn-warning btn-sm" data-toggle="modal" data-target="#restoreModal" title="Restore from Google Sheets">⬇️ Restore</button>
+                    <button type="button" class="btn btn-warning btn-sm" data-toggle="modal" data-target="#restoreModal" title="Restore from Google Sheets">
+                        <i class="fas fa-cloud-download-alt"></i> Restore
+                    </button>
                 {% endif %}
-                
-                <form method="GET" action="{{ url_for('instruments') }}" style="display:inline;">
-                    <div class="form-inline">
-                        <label class="mr-2" for="sort_by">Sort By</label>
-                        <select class="form-control form-control-sm" id="sort_by" name="sort_by" onchange="this.form.submit()">
-                            <option value="brand" {% if request.args.get('sort_by') == 'brand' %}selected{% endif %}>Brand</option>
-                            <option value="instrument_type" {% if request.args.get('sort_by') == 'instrument_type' %}selected{% endif %}>Instrument Type</option>
-                            <option value="condition" {% if request.args.get('sort_by') == 'condition' %}selected{% endif %}>Condition</option>
-                        </select>
-                    </div>
-                </form>
             </div>
         </div>
 
-        <!-- Instrument list with accordion display -->
-        <div class="accordion" id="instrumentsAccordion">
-            {% for instrument in instruments %}
-                <div class="card">
-                    <div class="card-header" id="heading{{ loop.index }}">
-                        <h5 class="mb-0">
-                            <button class="btn btn-link" type="button" data-toggle="collapse" data-target="#collapse{{ loop.index }}" aria-expanded="false" aria-controls="collapse{{ loop.index }}">
-                                {{ instrument.brand|e }} {{ instrument.instrument_type|e }}: {{ instrument.uuid|e }}
-                            </button>
-                        </h5>
-                    </div>
-
-                    <!-- Display all relevant data in collapsed section -->
-                    <div id="collapse{{ loop.index }}" class="collapse" aria-labelledby="heading{{ loop.index }}" data-parent="#instrumentsAccordion">
+        <!-- Instrument cards -->
+        <div id="instrumentsList">
+            {% if instruments %}
+                {% for instrument in instruments %}
+                    <div class="card mb-3">
                         <div class="card-body">
-                            <ul>
-                                <li><strong>Brand:</strong> {{ instrument.brand|e }}</li>
-                                <li><strong>Instrument Type:</strong> {{ instrument.instrument_type|e }}</li>
-                                <li><strong>UUID:</strong> {{ instrument.uuid|e }}</li>
-                                <li><strong>Serial Number:</strong> {{ instrument.serial_number|e }}</li>
-                                <li><strong>Condition:</strong> {{ instrument.condition|e }}</li>
-                                <li><strong>Checked Out:</strong> {{ instrument.checked_out|e }}</li>
-                                <li><strong>Location:</strong> {{ instrument.location|e }}</li>
-                                <li><strong>Student Name:</strong> {{ instrument.student_name|e }}</li>
-                                <li><strong>Graduation Year:</strong> {{ instrument.grad_year|e }}</li>
-                                <li><strong>Student ID:</strong> {{ instrument.student_id|e }}</li>
-                                <li>
-                                    <strong>Notes:</strong>
-                                    <textarea class="form-control" rows="4" oninput="autoSaveNotes('{{ instrument.uuid|e }}', this.value)">
-{{ instrument.notes|e }}</textarea>
-                                    <small id="notes-save-status-{{ instrument.uuid|e }}" class="text-muted"></small>
-                                </li>                                
-                                <li>
-                                    <strong>Images:</strong>
-                                    {% if instrument.images %}
-                                        {% for image in instrument.images.split(';') %}
-                                            <img src="{{ url_for('static', filename='uploads/' ~ image|e) }}" alt="Instrument Image" class="img-thumbnail" width="100">
-                                        {% endfor %}
-                                    {% else %}
-                                        No Images
+                            <div class="row">
+                                <div class="col-md-8">
+                                    <h5 class="card-title">{{ instrument.brand|e }} <small>{{ instrument.instrument_type|e }}</small></h5>
+                                    <p class="card-text text-muted mb-2">
+                                        <strong>UUID:</strong> {{ instrument.uuid|e }}
+                                    </p>
+                                    <p class="card-text mb-2">
+                                        <span class="badge {% if instrument.checked_out == 'Yes' %}badge-danger{% else %}badge-success{% endif %}">
+                                            {% if instrument.checked_out == 'Yes' %}<i class="fas fa-lock"></i> Checked Out{% else %}<i class="fas fa-check"></i> Available{% endif %}
+                                        </span>
+                                        <span class="badge badge-info">{{ instrument.condition|e }}</span>
+                                    </p>
+                                    {% if instrument.student_name %}
+                                        <p class="card-text"><strong>Checked out to:</strong> {{ instrument.student_name|e }}</p>
                                     {% endif %}
-                                </li>
-                            </ul>
-
-                            <!-- Activity Metrics Container -->
-                            <div class="instrument-metrics-container" data-uuid="{{ instrument.uuid|e }}"></div>
-
-                            <!-- View History, Edit and Delete buttons -->
-                            <div class="mt-4">
-                                <!-- View History button -->
-                                <a href="{{ url_for('instrument_history', uuid=instrument.uuid) }}" class="btn btn-info">View History</a>
-                                
-                                <!-- Edit button links to edit page -->
-                                <a href="{{ url_for('edit_instrument', uuid=instrument.uuid) }}" class="btn btn-warning">Edit Instrument Info</a>
-
-                                <!-- Delete button submits form to delete instrument -->
-                                <form method="POST" action="{{ url_for('delete_instrument', uuid=instrument.uuid) }}" style="display:inline;">
-                                    <input type="hidden" name="_method" value="DELETE">
-                                    <button type="submit" class="btn btn-danger" onclick="return confirm('Are you sure you want to delete this instrument?');">Delete Instrument</button>
-                                </form>
+                                </div>
+                                <div class="col-md-4 text-right">
+                                    <a href="{{ url_for('instruments.instrument_history', uuid_code=instrument.uuid) }}" class="btn btn-info btn-sm">
+                                        <i class="fas fa-history"></i> History
+                                    </a>
+                                    <a href="{{ url_for('instruments.edit_instrument', uuid_code=instrument.uuid) }}" class="btn btn-primary btn-sm">
+                                        <i class="fas fa-edit"></i> Edit
+                                    </a>
+                                    <form method="POST" action="{{ url_for('instruments.delete_instrument', uuid_code=instrument.uuid) }}" style="display:inline;">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                                        <input type="hidden" name="_method" value="DELETE">
+                                        <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Delete this instrument?');">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </form>
+                                </div>
                             </div>
                         </div>
                     </div>
+                {% endfor %}
+            {% else %}
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle"></i> No instruments found matching your criteria.
                 </div>
-            {% endfor %}
+            {% endif %}
         </div>
-    </div>
     </div>
 </div>
 
@@ -158,30 +137,30 @@
 <div class="modal fade" id="restoreModal" tabindex="-1" role="dialog" aria-labelledby="restoreModalLabel" aria-hidden="true">
     <div class="modal-dialog" role="document">
         <div class="modal-content">
-            <div class="modal-header bg-warning text-dark">
-                <h5 class="modal-title" id="restoreModalLabel">⚠️ Restore Instruments Data</h5>
+            <div class="modal-header alert-warning mb-0">
+                <h5 class="modal-title" id="restoreModalLabel"><i class="fas fa-exclamation-triangle"></i> Restore Data</h5>
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                     <span aria-hidden="true">&times;</span>
                 </button>
             </div>
             <div class="modal-body">
-                <p><strong>WARNING:</strong> This will <u>replace all current instrument data</u> with the backed-up version from Google Sheets. This action <u>cannot be undone</u>.</p>
-                <p>Make sure you have a recent backup before proceeding.</p>
-                <p>You can restore in <span id="countdown">10</span> seconds...</p>
+                <p><strong>⚠️ WARNING:</strong> This will <u>replace all current instrument data</u> with the version from Google Sheets. This cannot be undone.</p>
+                <p>Please confirm after <span id="countdown" class="badge badge-warning">10</span> seconds...</p>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
-                <form method="POST" action="{{ url_for('restore_instruments') }}" style="display:inline;">
-                    <button type="submit" class="btn btn-danger" id="restoreBtn" disabled>Restore Now</button>
+                <form method="POST" action="{{ url_for('instruments.restore_instruments') }}" style="display:inline;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <button type="submit" class="btn btn-danger" id="restoreBtn" disabled>
+                        <i class="fas fa-cloud-download-alt"></i> Restore Now
+                    </button>
                 </form>
             </div>
         </div>
     </div>
 </div>
-{% endif %}
 
 <script>
-    {% if config.get('GOOGLE_SHEETS_ENABLED', False) %}
     // Countdown timer for restore button
     $('#restoreModal').on('show.bs.modal', function() {
         let countdownValue = 10;
@@ -195,41 +174,13 @@
             if (countdownValue <= 0) {
                 clearInterval(countdownInterval);
                 restoreBtn.disabled = false;
-                restoreBtn.textContent = 'Restore Now - Click to Confirm';
             }
         }, 1000);
         
-        // Reset on modal hide
         $(this).one('hidden.bs.modal', function() {
             clearInterval(countdownInterval);
         });
     });
-    {% endif %}
-
-    function autoSaveNotes(uuid, notes) {
-        // Show saving status
-        const statusElement = document.getElementById(`notes-save-status-${uuid}`);
-        statusElement.textContent = 'Saving...';
-    
-        // Make AJAX request to auto-save notes
-        fetch(`/save_notes/${uuid}`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ notes: notes })
-        })
-        .then(response => {
-            if (response.ok) {
-                statusElement.textContent = 'Saved';
-            } else {
-                statusElement.textContent = 'Error saving notes';
-            }
-        })
-        .catch(error => {
-            statusElement.textContent = 'Error saving notes';
-        });
-    }
-
 </script>
+{% endif %}
 {% endblock %}

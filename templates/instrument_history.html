@@ -88,7 +88,7 @@
                                     {% for local_path in local_paths %}
                                         {% if local_path.strip() %}
                                         <div class="image-thumbnail" style="position: relative; cursor: pointer;" onclick="expandImage(this)">
-                                            <img src="{{ url_for('serve_thumbnail', filename=local_path.strip().split('/')[-1]) }}" 
+                                            <img src="{{ url_for('api.serve_thumbnail', filename=local_path.strip().split('/')[-1]) }}" 
                                                  alt="Condition" 
                                                  style="width: 120px; height: 120px; object-fit: cover; border-radius: 5px; border: 2px solid #ddd; transition: border-color 0.3s;"
                                                  onmouseover="this.style.borderColor='#007bff'"
@@ -103,7 +103,7 @@
                                     {% for cloud_id in cloud_ids %}
                                         {% if cloud_id.strip() %}
                                         <div class="image-thumbnail" style="position: relative; cursor: pointer;" onclick="expandImage(this)">
-                                            <img src="{{ url_for('serve_fullres', file_id=cloud_id.strip()) }}" 
+                                            <img src="{{ url_for('api.serve_fullres', file_id=cloud_id.strip()) }}" 
                                                  alt="Condition" 
                                                  style="width: 120px; height: 120px; object-fit: cover; border-radius: 5px; border: 2px solid #ddd; transition: border-color 0.3s;"
                                                  onmouseover="this.style.borderColor='#28a745'"
@@ -186,7 +186,7 @@
                                         {% for local_path in local_paths %}
                                             {% if local_path.strip() %}
                                             <div class="image-thumbnail" style="position: relative; cursor: pointer;" onclick="expandImage(this)">
-                                                <img src="{{ url_for('serve_thumbnail', filename=local_path.strip().split('/')[-1]) }}" 
+                                                <img src="{{ url_for('api.serve_thumbnail', filename=local_path.strip().split('/')[-1]) }}" 
                                                      alt="Condition" 
                                                      style="width: 120px; height: 120px; object-fit: cover; border-radius: 5px; border: 2px solid #ddd; transition: border-color 0.3s;"
                                                      onmouseover="this.style.borderColor='#007bff'"
@@ -201,7 +201,7 @@
                                         {% for cloud_id in cloud_ids %}
                                             {% if cloud_id.strip() %}
                                             <div class="image-thumbnail" style="position: relative; cursor: pointer;" onclick="expandImage(this)">
-                                                <img src="{{ url_for('serve_fullres', file_id=cloud_id.strip()) }}" 
+                                                <img src="{{ url_for('api.serve_fullres', file_id=cloud_id.strip()) }}" 
                                                      alt="Condition" 
                                                      style="width: 120px; height: 120px; object-fit: cover; border-radius: 5px; border: 2px solid #ddd; transition: border-color 0.3s;"
                                                      onmouseover="this.style.borderColor='#28a745'"
@@ -235,7 +235,7 @@
     </div>
 
     <div class="mt-4">
-        <a href="{{ url_for('instruments') }}" class="btn btn-secondary">Back to Instruments</a>
+        <a href="{{ url_for('instruments.list_instruments') }}" class="btn btn-secondary">Back to Instruments</a>
     </div>
 </div>
 

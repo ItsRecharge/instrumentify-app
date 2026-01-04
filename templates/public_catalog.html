@@ -3,127 +3,140 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Public Catalog - {{ config.APP_NAME }}</title>
+    <title>Instrument Catalog - {{ config.APP_NAME }}</title>
     <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <style>
         :root {
-            --primary-color: #2c3e50;
-            --secondary-color: #3498db;
-            --success-color: #27ae60;
-            --danger-color: #e74c3c;
+            --primary-dark: #0f3d47;
+            --primary: #1a5f6f;
+            --primary-light: #2d8fa3;
+            --accent: #f0ad4e;
         }
 
         body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: #f8f9fa;
+            background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
         }
 
         .navbar {
-            background: rgba(255, 255, 255, 0.95) !important;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-            padding: 1rem 2rem;
+            background: white !important;
+            box-shadow: var(--shadow-md);
+            border-bottom: 3px solid var(--accent);
         }
 
         .navbar-brand {
             font-size: 1.5rem;
             font-weight: 700;
-            color: var(--primary-color) !important;
-        }
-
-        .navbar-brand i {
-            color: var(--secondary-color);
-            margin-right: 0.5rem;
+            color: var(--primary) !important;
+            letter-spacing: -0.5px;
         }
 
         .nav-link {
-            color: var(--primary-color) !important;
+            color: var(--dark) !important;
             font-weight: 500;
             margin: 0 0.5rem;
             transition: color 0.3s ease;
         }
 
         .nav-link:hover {
-            color: var(--secondary-color) !important;
+            color: var(--primary) !important;
         }
 
         .btn-admin-login {
-            background: linear-gradient(135deg, var(--secondary-color), #2980b9);
+            background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
             border: none;
-            color: white;
-            padding: 0.5rem 1.5rem;
+            color: white !important;
+            padding: 0.6rem 1.8rem;
             border-radius: 25px;
             font-weight: 600;
-            transition: transform 0.3s ease;
+            transition: all 0.3s ease;
+            text-decoration: none !important;
         }
 
         .btn-admin-login:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 5px 15px rgba(52, 152, 219, 0.4);
-            color: white;
+            transform: translateY(-3px);
+            box-shadow: 0 8px 20px rgba(26, 95, 111, 0.3);
+            color: white !important;
         }
 
         .header-section {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 3rem 0 2rem 0;
+            background: white;
+            color: var(--text-dark);
+            padding: 4rem 0;
+            position: relative;
+            border-bottom: 4px solid var(--accent);
+        }
+
+        .header-content {
+            position: relative;
+            z-index: 1;
+            text-align: center;
         }
 
         .header-title {
-            font-size: 2.5rem;
-            font-weight: 700;
-            margin-bottom: 0.5rem;
+            font-size: 2.8rem;
+            font-weight: 800;
+            margin-bottom: 1rem;
+            letter-spacing: -1px;
+            color: var(--primary-dark);
+        }
+
+        .header-title i {
+            color: var(--accent);
         }
 
         .header-subtitle {
-            font-size: 1.1rem;
-            opacity: 0.95;
+            font-size: 1.15rem;
+            font-weight: 400;
+            color: var(--text-light);
         }
 
         .search-section {
-            background: white;
-            padding: 2rem 0;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
-            margin-bottom: 2rem;
+            margin: -40px 0 2rem 0;
+            position: relative;
+            z-index: 10;
         }
 
         .search-box {
             max-width: 600px;
             margin: 0 auto;
+            padding: 0 1rem;
         }
 
         .search-input {
-            border-radius: 25px;
-            padding: 0.75rem 1.5rem;
+            border-radius: 10px;
+            padding: 1rem 1.5rem;
             border: 2px solid #e0e0e0;
             font-size: 1rem;
+            box-shadow: var(--shadow-md);
         }
 
         .search-input:focus {
-            border-color: var(--secondary-color);
-            box-shadow: 0 0 0 0.2rem rgba(52, 152, 219, 0.25);
+            border-color: var(--primary);
+            box-shadow: 0 0 0 0.3rem rgba(26, 95, 111, 0.1);
+            outline: none;
         }
 
         .filter-section {
             background: white;
-            padding: 1.5rem;
-            border-radius: 10px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: var(--shadow-sm);
             margin-bottom: 2rem;
         }
 
         .filter-title {
             font-weight: 600;
-            color: var(--primary-color);
-            margin-bottom: 1rem;
-            font-size: 1.1rem;
+            color: var(--primary-dark);
+            margin-bottom: 0.75rem;
+            font-size: 0.95rem;
         }
 
         .table-container {
             background: white;
-            border-radius: 10px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
-            overflow: hidden;
+            border-radius: 12px;
+            box-shadow: var(--shadow-md);
         }
 
         .table {
@@ -131,33 +144,36 @@
         }
 
         .table thead {
-            background: linear-gradient(135deg, var(--primary-color), #34495e);
+            background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 100%);
             color: white;
         }
 
         .table thead th {
             border: none;
             font-weight: 600;
-            padding: 1rem;
+            padding: 1.25rem;
             vertical-align: middle;
+            letter-spacing: 0.5px;
         }
 
         .table tbody tr {
-            transition: background-color 0.2s ease;
+            transition: all 0.3s ease;
+            border-bottom: 1px solid #e0e0e0;
         }
 
         .table tbody tr:hover {
-            background-color: #f8f9fa;
+            background: rgba(26, 95, 111, 0.05);
+            box-shadow: inset 3px 0 0 var(--accent);
         }
 
         .table tbody td {
-            padding: 1rem;
+            padding: 1.25rem;
             vertical-align: middle;
         }
 
         .badge-available {
-            background: var(--success-color);
-            color: white;
+            background: rgba(92, 184, 92, 0.2);
+            color: #1e4620;
             padding: 0.5rem 1rem;
             border-radius: 20px;
             font-weight: 600;
@@ -165,8 +181,8 @@
         }
 
         .badge-checked-out {
-            background: var(--danger-color);
-            color: white;
+            background: rgba(217, 83, 79, 0.2);
+            color: #6a1f1c;
             padding: 0.5rem 1rem;
             border-radius: 20px;
             font-weight: 600;
@@ -176,59 +192,95 @@
         .instrument-uuid {
             font-family: 'Courier New', monospace;
             font-weight: 600;
-            color: var(--secondary-color);
+            color: var(--primary);
         }
 
         .no-results {
             text-align: center;
-            padding: 3rem;
-            color: #7f8c8d;
+            padding: 4rem 2rem;
+            color: #444;
         }
 
         .no-results i {
             font-size: 4rem;
-            margin-bottom: 1rem;
+            margin-bottom: 1.5rem;
+            color: var(--primary-light);
             opacity: 0.5;
         }
 
         .results-count {
-            color: #7f8c8d;
+            color: #444;
             font-size: 0.95rem;
-            margin-bottom: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .btn-clear {
+            border: 2px solid var(--primary);
+            color: var(--primary);
+            background: transparent;
+        }
+
+        .btn-clear:hover {
+            background: var(--primary);
+            color: white;
+        }
+
+        @media (max-width: 768px) {
+            .header-title {
+                font-size: 2rem;
+            }
+            
+            .search-section {
+                margin: -30px 0 1.5rem 0;
+            }
         }
     </style>
 </head>
 <body>
     <!-- Navigation -->
     <nav class="navbar navbar-expand-lg navbar-light">
-        <a class="navbar-brand" href="/">
-            <i class="fas fa-guitar"></i> {{ config.APP_NAME }}
-        </a>
-        <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarNav">
-            <span class="navbar-toggler-icon"></span>
-        </button>
-        <div class="collapse navbar-collapse" id="navbarNav">
-            <ul class="navbar-nav ml-auto">
-                <li class="nav-item">
-                    <a class="nav-link" href="/"><i class="fas fa-home"></i> Home</a>
-                </li>
-                <li class="nav-item active">
-                    <a class="nav-link" href="/catalog"><i class="fas fa-list"></i> Catalog</a>
-                </li>
-                <li class="nav-item">
-                    <a href="/login" class="btn btn-admin-login ml-3">
-                        <i class="fas fa-user-shield"></i> Admin Login
-                    </a>
-                </li>
-            </ul>
+        <div class="container-fluid">
+            <a class="navbar-brand" href="/">
+                {% if config.NAVBAR_USE_LOGO and config.NAVBAR_LOGO_PATH %}
+                    <img src="{{ url_for('static', filename=config.NAVBAR_LOGO_PATH) }}" 
+                         alt="{{ config.APP_NAME }}" 
+                         style="max-height: 40px;">
+                {% else %}
+                    {{ config.APP_NAME }}
+                {% endif %}
+            </a>
+            <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav ml-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="/"><i class="fas fa-home"></i> Home</a>
+                    </li>                    {% if config.FEATURES_PAGE_ENABLED %}
+                    <li class="nav-item">
+                        <a class="nav-link" href="/features"><i class="fas fa-star"></i> Features</a>
+                    </li>
+                    {% endif %}                    <li class="nav-item active">
+                        <a class="nav-link" href="/catalog"><i class="fas fa-guitar"></i> Catalog</a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="/login" class="btn btn-admin-login ml-lg-3 mt-2 mt-lg-0">
+                            <i class="fas fa-lock"></i> Admin
+                        </a>
+                    </li>
+                </ul>
+            </div>
         </div>
     </nav>
 
     <!-- Header -->
     <div class="header-section">
-        <div class="container text-center">
-            <h1 class="header-title"><i class="fas fa-list-ul"></i> Instrument Catalog</h1>
-            <p class="header-subtitle">Browse available instruments and their current status</p>
+        <div class="header-content">
+            <div class="container">
+                <h1 class="header-title"><i class="fas fa-guitar"></i> Instrument Catalog</h1>
+                <p class="header-subtitle">Browse available instruments and check current status</p>
+                <p style="font-size: 0.85rem; color: rgba(255, 255, 255, 0.8); margin-top: 0.5rem;"><i class="fas fa-code"></i> System by Neel Bansal</p>
+            </div>
         </div>
     </div>
 
@@ -247,8 +299,8 @@
         <!-- Filters -->
         <div class="filter-section">
             <div class="row align-items-end">
-                <div class="col-md-4">
-                    <label class="filter-title">Filter by Type</label>
+                <div class="col-md-4 mb-3 mb-md-0">
+                    <label class="filter-title"><i class="fas fa-filter"></i> Filter by Type</label>
                     <select id="typeFilter" class="form-control">
                         <option value="">All Types</option>
                         {% for type in instrument_types %}
@@ -256,8 +308,8 @@
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-md-4">
-                    <label class="filter-title">Filter by Availability</label>
+                <div class="col-md-4 mb-3 mb-md-0">
+                    <label class="filter-title"><i class="fas fa-check-circle"></i> Filter by Status</label>
                     <select id="statusFilter" class="form-control">
                         <option value="">All Statuses</option>
                         <option value="available">Available</option>
@@ -265,7 +317,7 @@
                     </select>
                 </div>
                 <div class="col-md-4">
-                    <button id="clearFilters" class="btn btn-secondary btn-block mt-md-0 mt-3">
+                    <button id="clearFilters" class="btn btn-clear btn-block">
                         <i class="fas fa-redo"></i> Clear Filters
                     </button>
                 </div>
@@ -274,7 +326,7 @@
 
         <!-- Results Count -->
         <div class="results-count">
-            Showing <span id="resultsCount">{{ instruments|length }}</span> of {{ instruments|length }} instruments
+            <i class="fas fa-info-circle"></i> Showing <strong id="resultsCount">{{ instruments|length }}</strong> of <strong>{{ instruments|length }}</strong> instruments
         </div>
 
         <!-- Instruments Table -->
@@ -285,7 +337,7 @@
                         <th><i class="fas fa-barcode"></i> UUID</th>
                         <th><i class="fas fa-tag"></i> Brand</th>
                         <th><i class="fas fa-music"></i> Type</th>
-                        <th><i class="fas fa-info-circle"></i> Condition</th>
+                        <th><i class="fas fa-star"></i> Condition</th>
                         <th><i class="fas fa-check-circle"></i> Status</th>
                     </tr>
                 </thead>
@@ -297,17 +349,17 @@
                             data-type="{{ instrument.instrument_type|lower }}"
                             data-status="{% if instrument.checked_out == 'Yes' %}checked_out{% else %}available{% endif %}">
                             <td class="instrument-uuid">{{ instrument.uuid }}</td>
-                            <td>{{ instrument.brand }}</td>
+                            <td><strong>{{ instrument.brand }}</strong></td>
                             <td>{{ instrument.instrument_type }}</td>
-                            <td>{{ instrument.condition if instrument.condition else 'N/A' }}</td>
+                            <td><span class="badge badge-info">{{ instrument.condition if instrument.condition else 'N/A' }}</span></td>
                             <td>
                                 {% if instrument.checked_out == 'Yes' %}
                                     <span class="badge-checked-out">
-                                        <i class="fas fa-times-circle"></i> Checked Out
+                                        <i class="fas fa-lock"></i> Checked Out
                                     </span>
                                 {% else %}
                                     <span class="badge-available">
-                                        <i class="fas fa-check-circle"></i> Available
+                                        <i class="fas fa-check"></i> Available
                                     </span>
                                 {% endif %}
                             </td>
@@ -317,9 +369,9 @@
                         <tr>
                             <td colspan="5">
                                 <div class="no-results">
-                                    <i class="fas fa-search"></i>
-                                    <h4>No instruments found</h4>
-                                    <p>There are currently no instruments in the catalog.</p>
+                                    <i class="fas fa-inbox"></i>
+                                    <h4>No instruments available</h4>
+                                    <p>The catalog is currently empty. Check back soon!</p>
                                 </div>
                             </td>
                         </tr>
@@ -401,5 +453,14 @@
             });
         });
     </script>
+
+    <!-- Footer -->
+    <div style="background: #0f3d47; color: white; padding: 2rem 0; text-align: center; margin-top: 3rem;">
+        <div class="container">
+            <p class="mb-0" style="color: white; opacity: 0.95;">&copy; 2026 Neel Bansal. All rights reserved.</p>
+            <p class="mb-1 mt-2" style="font-size: 0.9rem; color: rgba(255, 255, 255, 0.8);">Licensed to {{ config.APP_NAME }}</p>
+            <p class="mb-0 mt-2" style="font-size: 0.85rem; color: rgba(255, 255, 255, 0.7);"><i class="fas fa-code"></i> Developed by Neel Bansal</p>
+        </div>
+    </div>
 </body>
 </html>

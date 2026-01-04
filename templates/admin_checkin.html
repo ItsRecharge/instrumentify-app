@@ -136,7 +136,7 @@
                                         <button class="btn btn-sm btn-success check-in-btn" data-uuid="{{ instrument.uuid }}">
                                             <i class="fas fa-check"></i> Check In
                                         </button>
-                                        <a href="/instruments/{{ instrument.uuid }}/history" class="btn btn-sm btn-info" target="_blank">
+                                        <a href="{{ url_for('instruments.instrument_history', uuid_code=instrument.uuid) }}" class="btn btn-sm btn-info" target="_blank">
                                             <i class="fas fa-history"></i>
                                         </a>
                                     </td>
@@ -158,21 +158,23 @@
 
 <style>
     .page-header {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        color: white;
+        background: white;
         padding: 2rem;
         border-radius: 10px;
         margin-bottom: 1rem;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        border-left: 4px solid var(--primary);
     }
 
     .page-header h2 {
         margin: 0;
         font-weight: 700;
+        color: var(--primary-dark);
     }
 
     .page-header p {
         margin: 0.5rem 0 0 0;
-        opacity: 0.9;
+        color: var(--text-light);
     }
 
     .info-badge {
@@ -186,7 +188,7 @@
 
     .info-badge strong {
         font-size: 1.5rem;
-        color: #667eea;
+        color: var(--primary);
         display: block;
     }
 

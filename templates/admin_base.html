@@ -5,20 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Admin Dashboard - {{ config.APP_NAME }}{% endblock %}</title>
     <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <style>
         :root {
-            --primary-color: #2c3e50;
-            --secondary-color: #3498db;
-            --success-color: #27ae60;
-            --danger-color: #e74c3c;
-            --warning-color: #f39c12;
+            --primary-dark: #0f3d47;
+            --primary: #1a5f6f;
+            --primary-light: #2d8fa3;
+            --accent: #f0ad4e;
             --sidebar-width: 260px;
         }
 
         body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: #f8f9fa;
+            font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+            background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
         }
 
         /* Sidebar */
@@ -28,35 +28,42 @@
             left: 0;
             height: 100vh;
             width: var(--sidebar-width);
-            background: linear-gradient(180deg, #2c3e50 0%, #34495e 100%);
+            background: linear-gradient(180deg, var(--primary-dark) 0%, var(--primary) 100%);
             color: white;
             overflow-y: auto;
             z-index: 1000;
             transition: transform 0.3s ease;
+            box-shadow: 2px 0 8px rgba(0, 0, 0, 0.15);
         }
 
         .sidebar-header {
             padding: 1.5rem 1.25rem;
-            border-bottom: 1px solid rgba(255,255,255,0.1);
+            border-bottom: 2px solid var(--accent);
         }
 
         .sidebar-brand {
-            font-size: 1.4rem;
+            font-size: 1.3rem;
             font-weight: 700;
             color: white;
             text-decoration: none;
             display: block;
-        }
-
-        .sidebar-brand i {
-            color: var(--secondary-color);
-            margin-right: 0.5rem;
+            letter-spacing: -0.5px;
         }
 
         .sidebar-subtitle {
-            font-size: 0.85rem;
+            font-size: 0.8rem;
+            opacity: 0.85;
+            margin-top: 0.3rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .sidebar-footer {
+            padding: 1rem 1.25rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.2);
+            font-size: 0.75rem;
             opacity: 0.7;
-            margin-top: 0.25rem;
+            text-align: center;
         }
 
         .sidebar-menu {
@@ -64,8 +71,8 @@
         }
 
         .sidebar-menu-item {
-            padding: 0.75rem 1.25rem;
-            color: rgba(255,255,255,0.8);
+            padding: 0.85rem 1.25rem;
+            color: rgba(255, 255, 255, 0.85);
             text-decoration: none;
             display: flex;
             align-items: center;
@@ -74,111 +81,71 @@
         }
 
         .sidebar-menu-item:hover {
-            background: rgba(255,255,255,0.1);
+            background: rgba(255, 255, 255, 0.1);
             color: white;
             text-decoration: none;
-            border-left-color: var(--secondary-color);
+            border-left-color: var(--accent);
+            padding-left: 1.5rem;
         }
 
         .sidebar-menu-item.active {
-            background: rgba(52, 152, 219, 0.2);
+            background: rgba(255, 255, 255, 0.15);
             color: white;
-            border-left-color: var(--secondary-color);
+            border-left-color: var(--accent);
+            font-weight: 600;
         }
 
         .sidebar-menu-item i {
             width: 30px;
-            font-size: 1.1rem;
+            font-size: 1rem;
+            color: var(--accent);
+        }
+
+        .sidebar-menu-item.active i {
+            color: white;
         }
 
         .sidebar-divider {
-            border-top: 1px solid rgba(255,255,255,0.1);
-            margin: 1rem 0;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            margin: 0.75rem 0;
         }
 
         .sidebar-footer {
             padding: 1rem 1.25rem;
-            border-top: 1px solid rgba(255,255,255,0.1);
-            position: absolute;
-            bottom: 0;
-            width: 100%;
-            background: rgba(0,0,0,0.2);
+            border-top: 1px solid rgba(255, 255, 255, 0.2);
+            font-size: 0.7rem;
+            color: rgba(255, 255, 255, 0.5);
+            text-align: center;
+            margin-top: auto;
         }
 
-        .user-info {
+        .sidebar-footer i {
+            font-size: 0.65rem;
+            margin-right: 0.25rem;
+        }
+
+        /* Top Bar */
+        .top-bar {
+            position: fixed;
+            top: 0;
+            left: var(--sidebar-width);
+            right: 0;
+            height: 70px;
+            background: white;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+            z-index: 999;
             display: flex;
             align-items: center;
-            color: white;
-        }
-
-        .user-avatar {
-            width: 40px;
-            height: 40px;
-            border-radius: 50%;
-            background: var(--secondary-color);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 700;
-            margin-right: 0.75rem;
-        }
-
-        .user-details {
-            flex: 1;
-        }
-
-        .user-name {
-            font-weight: 600;
-            font-size: 0.9rem;
-        }
-
-        .user-role {
-            font-size: 0.75rem;
-            opacity: 0.7;
+            justify-content: flex-end;
+            padding: 0 2rem;
         }
 
         /* Main Content */
         .main-content {
             margin-left: var(--sidebar-width);
-            min-height: 100vh;
+            margin-top: 70px;
+            min-height: calc(100vh - 70px);
             padding: 2rem;
-        }
-
-        .top-bar {
-            background: white;
-            padding: 1rem 1.5rem;
-            border-radius: 10px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
-            margin-bottom: 2rem;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .top-bar-title {
-            font-size: 1.75rem;
-            font-weight: 700;
-            color: var(--primary-color);
-            margin: 0;
-        }
-
-        .top-bar-actions {
-            display: flex;
-            gap: 0.5rem;
-        }
-
-        .btn-icon {
-            width: 40px;
-            height: 40px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            transition: all 0.3s ease;
-        }
-
-        .btn-icon:hover {
-            transform: translateY(-2px);
         }
 
         /* Mobile */
@@ -191,8 +158,14 @@
                 transform: translateX(0);
             }
 
+            .top-bar {
+                left: 0;
+                padding: 0 1rem;
+            }
+
             .main-content {
                 margin-left: 0;
+                padding: 1.5rem 1rem;
             }
 
             .mobile-menu-toggle {
@@ -208,12 +181,221 @@
             width: 60px;
             height: 60px;
             border-radius: 50%;
-            background: var(--secondary-color);
+            background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
             color: white;
             border: none;
-            box-shadow: 0 5px 20px rgba(0,0,0,0.3);
+            box-shadow: var(--shadow-lg);
             z-index: 999;
             font-size: 1.5rem;
+            transition: all 0.3s ease;
+        }
+
+        .mobile-menu-toggle:hover {
+            transform: scale(1.1);
+        }
+
+        /* Utility Classes */
+        .stat-card {
+            background: white;
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+            box-shadow: var(--shadow-sm);
+            transition: all 0.3s ease;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-4px);
+            box-shadow: var(--shadow-md);
+        }
+
+        .stat-card h3 {
+            color: var(--primary-dark);
+            font-weight: 700;
+            margin: 0;
+        }
+
+        .stat-card p {
+            color: #444;
+            margin: 0.5rem 0 0 0;
+            font-size: 0.9rem;
+        }
+
+        .stat-number {
+            font-size: 2rem;
+        }
+
+        .section-title {
+            color: var(--primary-dark);
+            font-weight: 700;
+            font-size: 1.3rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .action-btn {
+            display: block;
+            padding: 1.25rem;
+            border-radius: 10px;
+            text-align: center;
+            text-decoration: none;
+            transition: all 0.3s ease;
+            font-weight: 600;
+            color: white;
+        }
+
+        .action-btn:hover {
+            transform: translateY(-3px);
+            text-decoration: none;
+            color: white;
+        }
+
+        .action-btn i {
+            display: block;
+            font-size: 1.8rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .action-primary {
+            background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
+        }
+
+        .action-primary:hover {
+            box-shadow: 0 8px 20px rgba(26, 95, 111, 0.3);
+        }
+
+        .action-success {
+            background: linear-gradient(135deg, #5cb85c 0%, #4cae4c 100%);
+        }
+
+        .action-success:hover {
+            box-shadow: 0 8px 20px rgba(92, 184, 92, 0.3);
+        }
+
+        .action-danger {
+            background: linear-gradient(135deg, #d9534f 0%, #c9302c 100%);
+        }
+
+        .action-danger:hover {
+            box-shadow: 0 8px 20px rgba(217, 83, 79, 0.3);
+        }
+
+        .action-warning {
+            background: linear-gradient(135deg, #f0ad4e 0%, #ec971f 100%);
+        }
+
+        .action-warning:hover {
+            box-shadow: 0 8px 20px rgba(240, 173, 78, 0.3);
+        }
+
+        .action-info {
+            background: linear-gradient(135deg, #5bc0de 0%, #46b8da 100%);
+        }
+
+        .action-info:hover {
+            box-shadow: 0 8px 20px rgba(91, 192, 222, 0.3);
+        }
+
+        .action-secondary {
+            background: linear-gradient(135deg, #6c757d 0%, #5a6268 100%);
+        }
+
+        .action-secondary:hover {
+            box-shadow: 0 8px 20px rgba(108, 117, 125, 0.3);
+        }
+
+        /* User Menu Dropdown */
+        .user-menu-wrapper {
+            position: relative;
+        }
+
+        .user-menu-toggle {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
+            color: white;
+            border: none;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.3rem;
+        }
+
+        .user-menu-toggle:hover {
+            transform: scale(1.05);
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+        }
+
+        .user-menu-dropdown {
+            position: absolute;
+            top: 60px;
+            right: 0;
+            min-width: 200px;
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+            opacity: 0;
+            visibility: hidden;
+            transform: translateY(-10px);
+            transition: all 0.3s ease;
+        }
+
+        .user-menu-dropdown.show {
+            opacity: 1;
+            visibility: visible;
+            transform: translateY(0);
+        }
+
+        .user-menu-item {
+            padding: 0.75rem 1.25rem;
+            color: #222;
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            transition: all 0.2s ease;
+            border-bottom: 1px solid #e8e8e8;
+        }
+
+        .user-menu-item:first-child {
+            border-radius: 10px 10px 0 0;
+        }
+
+        .user-menu-item:last-child {
+            border-radius: 0 0 10px 10px;
+            border-bottom: none;
+        }
+
+        .user-menu-item:hover {
+            background: #f8f9fa;
+            color: var(--primary);
+            text-decoration: none;
+        }
+
+        .user-menu-item i {
+            width: 25px;
+            font-size: 1rem;
+            margin-right: 0.5rem;
+            color: var(--primary);
+        }
+
+        .user-menu-item.danger:hover {
+            background: #fff5f5;
+            color: #c9302c;
+        }
+
+        .user-menu-item.danger i {
+            color: #c9302c;
+        }
+
+        @media (max-width: 768px) {
+            .user-menu-toggle {
+                width: 45px;
+                height: 45px;
+                font-size: 1.1rem;
+            }
         }
     </style>
     {% block extra_css %}{% endblock %}
@@ -223,56 +405,66 @@
     <div class="sidebar" id="sidebar">
         <div class="sidebar-header">
             <a href="/admin" class="sidebar-brand">
-                <i class="fas fa-guitar"></i> {{ config.APP_NAME }}
+                {{ config.APP_NAME }}
             </a>
-            <div class="sidebar-subtitle">Admin Dashboard</div>
+            <div class="sidebar-subtitle">Admin</div>
         </div>
 
         <div class="sidebar-menu">
             <a href="/admin" class="sidebar-menu-item {% if request.path == '/admin' %}active{% endif %}">
-                <i class="fas fa-tachometer-alt"></i> Dashboard
+                <i class="fas fa-tachometer-alt"></i> <span>Dashboard</span>
             </a>
             <a href="/admin/instruments" class="sidebar-menu-item {% if '/instruments' in request.path %}active{% endif %}">
-                <i class="fas fa-list"></i> Instruments
+                <i class="fas fa-list"></i> <span>Instruments</span>
             </a>
             <a href="/admin/add-instrument" class="sidebar-menu-item {% if '/add-instrument' in request.path %}active{% endif %}">
-                <i class="fas fa-plus-circle"></i> Add Instrument
+                <i class="fas fa-plus-circle"></i> <span>Add Instrument</span>
             </a>
             <a href="/admin/check-in" class="sidebar-menu-item {% if '/check-in' in request.path %}active{% endif %}">
-                <i class="fas fa-sign-in-alt"></i> Check In
+                <i class="fas fa-sign-in-alt"></i> <span>Check In</span>
             </a>
             <a href="/admin/checkout-requests" class="sidebar-menu-item {% if '/checkout-requests' in request.path %}active{% endif %}">
-                <i class="fas fa-clipboard-check"></i> Checkout Requests
+                <i class="fas fa-clipboard-check"></i> <span>Checkout Requests</span>
             </a>
+            <a href="/admin/manual-checkout" class="sidebar-menu-item {% if '/manual-checkout' in request.path %}active{% endif %}">
+                <i class="fas fa-hand-holding"></i> <span>Manual Checkout</span>
+            </a>
+        </div>
+        <div class="sidebar-footer">
+            <i class="fas fa-code"></i> Developed by Neel Bansal
+        </div>
+    </div>
 
-            <div class="sidebar-divider"></div>
-
-            <a href="/admin/settings" class="sidebar-menu-item {% if '/settings' in request.path %}active{% endif %}">
+    <!-- Top Bar -->
+    <div class="top-bar">
+        <!-- User Menu -->
+        <div class="user-menu-wrapper">
+        <button class="user-menu-toggle" id="userMenuToggle">
+            <i class="fas fa-user"></i>
+        </button>
+        <div class="user-menu-dropdown" id="userMenuDropdown">
+            <a href="/admin/settings" class="user-menu-item">
                 <i class="fas fa-cog"></i> Settings
             </a>
-            <a href="/admin/user-management" class="sidebar-menu-item {% if '/user-management' in request.path %}active{% endif %}">
-                <i class="fas fa-users"></i> User Management
+            <a href="/admin/user-management" class="user-menu-item">
+                <i class="fas fa-users"></i> Users
             </a>
-
             {% if config.GOOGLE_SHEETS_ENABLED %}
-            <div class="sidebar-divider"></div>
-            <a href="/backup_to_sheets" class="sidebar-menu-item" onclick="return confirm('Backup all instruments to Google Sheets?');">
-                <i class="fas fa-cloud-upload-alt"></i> Backup to Sheets
+            <a href="/backup_to_sheets" class="user-menu-item" onclick="return confirm('Backup all instruments to Google Sheets?');">
+                <i class="fas fa-cloud-upload-alt"></i> Backup
             </a>
-            <a href="/restore_from_sheets" class="sidebar-menu-item" onclick="return confirm('⚠️ This will REPLACE all local data with data from Google Sheets. Continue?');">
-                <i class="fas fa-cloud-download-alt"></i> Restore from Sheets
+            <a href="/restore_from_sheets" class="user-menu-item" onclick="return confirm('⚠️ This will REPLACE all local data with data from Google Sheets. Continue?');">
+                <i class="fas fa-cloud-download-alt"></i> Restore
             </a>
             {% endif %}
-
-            <div class="sidebar-divider"></div>
-
-            <a href="/" class="sidebar-menu-item" target="_blank">
-                <i class="fas fa-external-link-alt"></i> View Public Site
+            <a href="/" class="user-menu-item" target="_blank">
+                <i class="fas fa-external-link-alt"></i> Public Site
             </a>
-            <a href="/logout" class="sidebar-menu-item">
+            <a href="/logout" class="user-menu-item danger">
                 <i class="fas fa-sign-out-alt"></i> Logout
             </a>
         </div>
+    </div>
     </div>
 
     <!-- Mobile Menu Toggle -->
@@ -308,7 +500,20 @@
             return confirm(`⚠️ Are you sure you want to delete this ${itemType}?\n\n${itemName || ''}\n\nThis action cannot be undone.`);
         }
 
-        // Add confirmation to all delete forms
+        // User Menu Toggle
+        $('#userMenuToggle').on('click', function(e) {
+            e.stopPropagation();
+            $('#userMenuDropdown').toggleClass('show');
+        });
+
+        // Close user menu when clicking outside
+        $(document).on('click', function(e) {
+            if (!$(e.target).closest('.user-menu-wrapper').length) {
+                $('#userMenuDropdown').removeClass('show');
+            }
+        });
+
+        // Add confirmation dialogs for delete actions
         $(document).ready(function() {
             $('form[action*="delete"]').on('submit', function(e) {
                 var itemType = 'item';

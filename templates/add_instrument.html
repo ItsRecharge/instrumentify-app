@@ -8,6 +8,7 @@
         <h3 class="card-title text-center">Add a New Instrument</h3>
 
         <form action="/add_instrument" method="POST" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
             <!-- Brand -->
             <div class="form-group">
                 <label for="brand">Brand</label>
@@ -104,7 +105,7 @@
                 <button type="submit" class="btn btn-success">Add Instrument</button>
 
                 <!-- Go Home Button -->
-                <a href="{{ url_for('home') }}" class="btn btn-secondary">Go Home</a>
+                <a href="{{ url_for('admin.dashboard') }}" class="btn btn-secondary">Go Home</a>
             </div>
         </form>
     </div>

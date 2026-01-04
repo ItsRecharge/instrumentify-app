@@ -1,20 +1,63 @@
 {% extends 'base.html' %}
 
-{% block title %}Home{% endblock %}
+{% block title %}Dashboard - {{ APP_NAME }}{% endblock %}
 
 {% block content %}
-<div class="jumbotron text-center">
-    <h1 class="display-4">Welcome, {{ user }}!</h1>
-    <p class="lead">You can now manage instruments at the music school.</p>
-    <hr class="my-4">
+<div class="jumbotron">
+    <h1 class="display-4"><i class="fas fa-home"></i> Welcome Back, {{ user }}!</h1>
+    <p class="lead">Manage and track your instrument collection with ease</p>
+    <hr class="my-4" style="border-color: rgba(255,255,255,0.3);">
     
-    <!-- Button to add a new instrument -->
-    <a href="{{ url_for('add_instrument') }}" class="btn btn-primary btn-lg">Add a New Instrument</a>
+    <div class="row mt-5">
+        <div class="col-md-4 mb-3">
+            <a href="{{ url_for('instruments.add_instrument') }}" class="btn btn-primary btn-lg btn-block">
+                <i class="fas fa-plus-circle"></i> Add New Instrument
+            </a>
+        </div>
+        <div class="col-md-4 mb-3">
+            <a href="{{ url_for('instruments.list_instruments') }}" class="btn btn-info btn-lg btn-block">
+                <i class="fas fa-list"></i> View Instruments
+            </a>
+        </div>
+        <div class="col-md-4 mb-3">
+            <a href="{{ url_for('checkout.checkout_requests') }}" class="btn btn-warning btn-lg btn-block">
+                <i class="fas fa-clipboard-check"></i> Checkout Requests
+            </a>
+        </div>
+    </div>
+</div>
 
-    <!-- Button to view instruments list -->
-    <a href="{{ url_for('instruments') }}" class="btn btn-secondary btn-lg ml-3">View Instruments List</a>
-
-    <!-- Button to view Google Form checkout requests -->
-    <a href="{{ url_for('checkout_requests') }}" class="btn btn-info btn-lg ml-3">Checkout Requests</a>
+<!-- Quick Stats Section -->
+<div class="row mt-5">
+    <div class="col-md-4 mb-4">
+        <div class="card">
+            <div class="card-body text-center">
+                <i class="fas fa-guitar" style="font-size: 2.5rem; color: var(--primary);"></i>
+                <h5 class="card-title mt-3">Available Instruments</h5>
+                <p class="display-4" style="color: var(--primary);">—</p>
+                <p class="text-muted">Total in collection</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4 mb-4">
+        <div class="card">
+            <div class="card-body text-center">
+                <i class="fas fa-hand-holding-box" style="font-size: 2.5rem; color: var(--warning);"></i>
+                <h5 class="card-title mt-3">Checked Out</h5>
+                <p class="display-4" style="color: var(--warning);">—</p>
+                <p class="text-muted">Currently in use</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4 mb-4">
+        <div class="card">
+            <div class="card-body text-center">
+                <i class="fas fa-inbox" style="font-size: 2.5rem; color: var(--info);"></i>
+                <h5 class="card-title mt-3">Pending Requests</h5>
+                <p class="display-4" style="color: var(--info);">—</p>
+                <p class="text-muted">Awaiting approval</p>
+            </div>
+        </div>
+    </div>
 </div>
 {% endblock %}

@@ -474,7 +474,12 @@ See [Security Configuration](#security-configuration) section above for detailed
 |---------|-------------|---------|
 | `LANDING_PAGE_ENABLED` | Enable/disable public landing page | True |
 | `PUBLIC_CATALOG_ENABLED` | Enable/disable public catalog page | True |
+| `FEATURES_PAGE_ENABLED` | Enable/disable features page | True |
 | `LANDING_PAGE_LOGO_PATH` | Logo image path | None |
+| `NAVBAR_USE_LOGO` | Use logo instead of text in navbar | False |
+| `NAVBAR_LOGO_PATH` | Path to navbar logo (static/ relative) | 'logo.png' |
+| `NAVBAR_LOGO_HEIGHT` | Maximum height for navbar logo (px) | 40 |
+| `FAVICON_PATH` | Path to favicon for browser tab (static/ relative) | 'favicon.ico' |
 | `LANDING_PAGE_TITLE` | Hero title | "Instrument Asset Tracking System" |
 | `LANDING_PAGE_SUBTITLE` | Hero subtitle | "Track, manage, and monitor..." |
 | `LANDING_PAGE_SHOW_STATS` | Show stats section | True |
@@ -482,7 +487,11 @@ See [Security Configuration](#security-configuration) section above for detailed
 | `LANDING_PAGE_FEATURES` | Feature cards list | (6 default cards) |
 | `LANDING_PAGE_FOOTER_TEXT` | Footer text | "© 2024..." |
 
-**Note:** Set `LANDING_PAGE_ENABLED = False` or `PUBLIC_CATALOG_ENABLED = False` to disable those public pages entirely (redirects to login). This is useful for admin-only deployments.
+**Branding Notes:**
+- **Navbar Logo:** Set `NAVBAR_USE_LOGO = True` to display logo instead of app name in top-left navbar. Logo must be placed in `static/` folder.
+- **Favicon:** Set `FAVICON_PATH` to a favicon file (ICO or PNG) in `static/` folder to show custom icon in browser tabs and bookmarks.
+- **Public Pages:** Set `LANDING_PAGE_ENABLED = False`, `PUBLIC_CATALOG_ENABLED = False`, or `FEATURES_PAGE_ENABLED = False` to disable those public pages entirely. Useful for admin-only deployments.
+- **Features Page:** A dedicated page showcasing all system capabilities. Links appear in navbar and landing page "Learn More" button.
 
 ---
 

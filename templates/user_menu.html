@@ -13,7 +13,8 @@
         </div>
         <div class="card-body">
             <p>Generate one-time sign-up codes to invite new admins. Each code is valid for 60 minutes and can be used only once.</p>
-            <form method="POST" action="{{ url_for('generate_signup_code') }}">
+            <form method="POST" action="{{ url_for('auth.generate_signup_code') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                 <button type="submit" class="btn btn-primary btn-lg">+ Generate New Sign-Up Code</button>
             </form>
         </div>
@@ -67,7 +68,7 @@
     </div>
 
     <div class="mt-4">
-        <a href="{{ url_for('home') }}" class="btn btn-secondary">Back to Home</a>
+        <a href="{{ url_for('admin.dashboard') }}" class="btn btn-secondary">Back to Home</a>
     </div>
 </div>
 

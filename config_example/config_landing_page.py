@@ -14,12 +14,35 @@ LANDING_PAGE_ENABLED = True
 # Set to False to disable the public catalog page entirely (redirects to login)
 PUBLIC_CATALOG_ENABLED = True
 
+# Set to False to disable the features page (hides link and redirects to home)
+FEATURES_PAGE_ENABLED = True
+
 # ============================================
 # LANDING PAGE BRANDING
 # ============================================
 # Path to logo image (relative to static/ folder or absolute URL)
 # Set to None to hide logo
 LANDING_PAGE_LOGO_PATH = None
+
+# ============================================
+# NAVBAR BRANDING
+# ============================================
+# Use logo instead of text in the navbar
+NAVBAR_USE_LOGO = False
+
+# Path to navbar logo (relative to static/ folder, e.g., 'logo.png')
+# Only used if NAVBAR_USE_LOGO is True
+NAVBAR_LOGO_PATH = 'logo.png'
+
+# Maximum height for navbar logo in pixels
+NAVBAR_LOGO_HEIGHT = 40
+
+# ============================================
+# BROWSER FAVICON
+# ============================================
+# Path to favicon (relative to static/ folder, e.g., 'favicon.ico' or 'favicon.png')
+# Set to None to use default browser icon
+FAVICON_PATH = 'favicon.ico'
 
 # ============================================
 # LANDING PAGE HERO TEXT

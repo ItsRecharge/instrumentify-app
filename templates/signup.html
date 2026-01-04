@@ -3,34 +3,64 @@
 {% block title %}Sign Up{% endblock %}
 
 {% block content %}
-<div class="card mx-auto" style="max-width: 500px;">
-    <div class="card-body">
-        <h3 class="card-title text-center">Sign Up</h3>
-        <form action="/signup" method="POST">
-            <div class="form-group">
-                <label for="first_name">First Name</label>
-                <input type="text" name="first_name" class="form-control" required>
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="mb-0"><i class="fas fa-user-plus"></i> Create Your Account</h3>
             </div>
-            <div class="form-group">
-                <label for="last_name">Last Name</label>
-                <input type="text" name="last_name" class="form-control" required>
+            <div class="card-body">
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                    {% if messages %}
+                        {% for category, message in messages %}
+                            <div class="alert alert-{{ category }} alert-dismissible fade show">
+                                <i class="fas fa-{{ 'check-circle' if category == 'success' else 'exclamation-circle' }}"></i>
+                                {{ message }}
+                                <button type="button" class="close" data-dismiss="alert">&times;</button>
+                            </div>
+                        {% endfor %}
+                    {% endif %}
+                {% endwith %}
+
+                <form action="/signup" method="POST">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <div class="form-group">
+                        <label for="first_name"><i class="fas fa-user"></i> First Name</label>
+                        <input type="text" name="first_name" id="first_name" class="form-control" placeholder="John" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="last_name"><i class="fas fa-user"></i> Last Name</label>
+                        <input type="text" name="last_name" id="last_name" class="form-control" placeholder="Doe" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="email"><i class="fas fa-envelope"></i> Email Address</label>
+                        <input type="email" name="email" id="email" class="form-control" placeholder="john.doe@example.com" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="password"><i class="fas fa-key"></i> Password</label>
+                        <input type="password" name="password" id="password" class="form-control" placeholder="Choose a strong password" required>
+                        <small class="form-text text-muted">At least 8 characters recommended</small>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="signup_code"><i class="fas fa-ticket-alt"></i> Invite Code</label>
+                        <input type="text" name="signup_code" id="signup_code" class="form-control" placeholder="Enter your invite code" required>
+                        <small class="form-text text-muted">Ask an existing admin to generate an invite code for you. Codes expire after 1 hour.</small>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-block">
+                        <i class="fas fa-user-check"></i> Create Account
+                    </button>
+                </form>
+
+                <div style="border-top: 1px solid #e0e0e0; margin-top: 2rem; padding-top: 1.5rem; text-align: center;">
+                    <p class="text-muted mb-0">Already have an account? <a href="{{ url_for('auth.login') }}">Sign in here</a></p>
+                </div>
             </div>
-            <div class="form-group">
-                <label for="email">Email</label>
-                <input type="email" name="email" class="form-control" required>
-            </div>
-            <div class="form-group">
-                <label for="password">Password</label>
-                <input type="password" name="password" class="form-control" required>
-            </div>
-            <div class="form-group">
-                <label for="signup_code">Sign-Up Code (ask an admin for one)</label>
-                <input type="text" name="signup_code" class="form-control" placeholder="e.g., ABC123" required>
-                <small class="form-text text-muted">Ask an existing admin to generate a sign-up code for you. Codes expire after 1 hour.</small>
-            </div>
-            <button type="submit" class="btn btn-success btn-block">Sign Up</button>
-        </form>
-        <p class="mt-3 text-center">Already have an account? <a href="{{ url_for('login') }}">Log in</a></p>
+        </div>
     </div>
 </div>
 {% endblock %}

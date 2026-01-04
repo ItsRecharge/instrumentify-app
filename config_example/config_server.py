@@ -15,12 +15,13 @@ ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'heic'}
 # CSV DATA FILES
 # ============================================
 # Data file names (relative to project root)
-USERS_CSV_FILENAME = 'users.csv'
-INSTRUMENTS_CSV_FILENAME = 'instruments.csv'
-CHECKOUT_HISTORY_FILENAME = 'checkout_history.csv'
-CHECKOUT_REQUESTS_CSV_FILENAME = 'checkout_requests.csv'
-EMAILED_REQUESTS_CSV_FILENAME = 'emailed_requests.csv'
-SIGNUP_CODES_CSV_FILENAME = 'signup_codes.csv'
+# All CSV files are stored in the data/ directory
+USERS_CSV_FILENAME = 'data/users.csv'
+INSTRUMENTS_CSV_FILENAME = 'data/instruments.csv'
+CHECKOUT_HISTORY_FILENAME = 'data/checkout_history.csv'
+CHECKOUT_REQUESTS_CSV_FILENAME = 'data/checkout_requests.csv'
+EMAILED_REQUESTS_CSV_FILENAME = 'data/emailed_requests.csv'
+SIGNUP_CODES_CSV_FILENAME = 'data/signup_codes.csv'
 
 # ============================================
 # SIGNUP CODE SETTINGS

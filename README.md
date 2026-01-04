@@ -66,7 +66,13 @@ A Flask-based web application for managing music school instrument inventory, ch
 
 ## Features Overview
 
-### 🎵 Core Features
+### � Public Pages (Toggleable)
+- **Landing Page** - Professional public-facing homepage with statistics and features
+- **Features Page** - Dedicated page showcasing all system capabilities
+- **Public Catalog** - Browse available instruments without login
+- All public pages can be individually enabled/disabled in config
+
+### �🎵 Core Features
 - **Instrument Management** - Add, edit, delete, and search instruments with multiple images
 - **User Authentication** - Secure login with signup code generation system
 - **Auto-save** - Instrument notes save automatically every 2 seconds
@@ -158,6 +164,7 @@ The configuration is split into a folder with multiple modules:
    - Add your logo path
    - Update hero section titles
    - Customize feature cards
+   - Configure navbar logo and favicon (see [Branding](#branding) section)
 
 ### Configuration Modules
 
@@ -187,9 +194,15 @@ The configuration is split into a folder with multiple modules:
    - Checkout request email settings
    - **Intelligent Storage Management** (NEW - cloud/local image distribution)
 
-**5. config/config_landing_page.py** (Public Landing Page)
+**5. config/config_landing_page.py** (Public Landing Page & Branding)
    - Enable/disable toggles (landing page, public catalog)
    - Logo path customization
+   - **Navbar Branding:**
+     - `NAVBAR_USE_LOGO` - Toggle between logo and text in navbar (default: False)
+     - `NAVBAR_LOGO_PATH` - Path to navbar logo (relative to static/, e.g., 'logo.png')
+     - `NAVBAR_LOGO_HEIGHT` - Maximum height in pixels (default: 40)
+   - **Browser Favicon:**
+     - `FAVICON_PATH` - Path to favicon for browser tab (relative to static/, e.g., 'favicon.ico')
    - Hero section text (title, subtitle)
    - Display toggles (show/hide stats, features)
    - Feature cards customization (icons, titles, descriptions)
@@ -283,6 +296,50 @@ LANDING_PAGE_SHOW_FEATURES = True   # Show 6 feature cards
 
 **Note:** If you disable both `LANDING_PAGE_ENABLED` and `PUBLIC_CATALOG_ENABLED`, the site becomes admin-only with no public pages.
 
+### Branding - Navbar Logo & Favicon
+
+Customize your app branding in `config/config_landing_page.py`:
+
+```python
+# ============================================
+# NAVBAR BRANDING
+# ============================================
+# Use logo instead of text in the navbar (top left)
+NAVBAR_USE_LOGO = False
+
+# Path to navbar logo (relative to static/ folder)
+# Example: Place logo.png in static/ folder
+NAVBAR_LOGO_PATH = 'logo.png'
+
+# Maximum height for navbar logo in pixels
+NAVBAR_LOGO_HEIGHT = 40
+
+# ============================================
+# BROWSER FAVICON
+# ============================================
+# Path to favicon (relative to static/ folder)
+# Shows in browser tab icon
+# Example: favicon.ico or favicon.png
+FAVICON_PATH = 'favicon.ico'
+```
+
+**Setup Instructions:**
+
+1. **Add navbar logo (optional):**
+   - Place your logo file in `static/` folder (e.g., `static/logo.png`)
+   - Update config: `NAVBAR_LOGO_PATH = 'logo.png'`
+   - Toggle: `NAVBAR_USE_LOGO = True`
+   - Adjust height if needed: `NAVBAR_LOGO_HEIGHT = 50`
+
+2. **Add favicon (optional):**
+   - Place favicon in `static/` folder (e.g., `static/favicon.ico` or `static/favicon.png`)
+   - Update config: `FAVICON_PATH = 'favicon.ico'`
+   - Favicon appears in browser tab and bookmarks
+
+**Image Recommendations:**
+- **Navbar Logo:** PNG with transparent background, 200px × max height
+- **Favicon:** ICO format (16×16, 32×32) or PNG (32×32 or 64×64)
+
 ### Optional Integrations
 
 ### Google Sheets Backup
@@ -290,7 +347,10 @@ LANDING_PAGE_SHOW_FEATURES = True   # Show 6 feature cards
 Enable automatic backup and restoration in `config/config_integrations.py`:
 
 1. **Get service account credentials:**
-   - Place JSON file in `google_ServiceAccount/your-file.json`
+   - Create service account in Google Cloud Console
+   - Enable Google Sheets API and Google Drive API
+   - Download JSON credentials file
+   - Place JSON file in `google_ServiceAccount/your-file.json` (folder auto-created on first run)
    - Share your Google Sheet with the service account email (Editor access)
 
 2. **Configure settings:**
@@ -408,13 +468,21 @@ Enable email alerts for checkout requests:
 ├── requirements.txt            # Python dependencies
 ├── README.md                   # This file
 ├── DOCUMENTATION.md            # Complete documentation
-├── *.csv                       # Auto-generated data files (ignored by git)
+├── SECURITY_DOCUMENTATION.md   # Security documentation
+├── data/                       # Auto-generated CSV data files (ignored by git)
+│   ├── users.csv
+│   ├── instruments.csv
+│   ├── checkout_history.csv
+│   ├── checkout_requests.csv
+│   ├── emailed_requests.csv
+│   └── signup_codes.csv
 ├── logs/                       # Application logs (ignored by git)
 ├── google_ServiceAccount/      # Google credentials (ignored by git)
 ├── static/uploads/             # Uploaded images (ignored by git)
 └── templates/                  # HTML templates
     ├── public_landing.html     # Public homepage
     ├── public_catalog.html     # Public instrument catalog
+    ├── features.html           # Features showcase page
     ├── admin_*.html            # Admin area templates
     └── ...                     # Other templates
 ```
@@ -506,9 +574,9 @@ Topics covered in full documentation:
 ## Security Notes
 
 ⚠️ **Never commit these files to git:**
-- `config.py` (contains passwords)
-- `google_ServiceAccount/` (credentials)
-- `*.csv` (user data)
+- `config/config.py` (contains passwords)
+- `google_ServiceAccount/` (Google service account JSON credentials - folder auto-created, add your JSON file here)
+- `data/*.csv` (user data)
 - `logs/` (may contain sensitive info)
 
 ✅ **Best practices:**

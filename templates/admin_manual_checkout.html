@@ -1,0 +1,292 @@
+{% extends "admin_base.html" %}
+
+{% block title %}Manual Checkout - {{ config.APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="page-header">
+                <h2><i class="fas fa-hand-holding"></i> Manual Checkout</h2>
+                <p class="text-muted">Manually checkout instruments to students (admin-initiated)</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Flash Messages -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+                    {{ message }}
+                    <button type="button" class="close" data-dismiss="alert">
+                        <span>&times;</span>
+                    </button>
+                </div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <!-- Manual Checkout Form -->
+    <div class="row">
+        <div class="col-lg-8 offset-lg-2">
+            <div class="card shadow-sm">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0"><i class="fas fa-clipboard-list"></i> Checkout Form</h5>
+                </div>
+                <div class="card-body">
+                    <form method="POST" action="{{ url_for('admin.manual_checkout') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                        
+                        <!-- Instrument Selection -->
+                        <div class="form-group">
+                            <label for="uuid"><i class="fas fa-guitar"></i> Instrument UUID *</label>
+                            <input type="text" class="form-control" id="uuid" name="uuid" 
+                                   list="instrumentsList" placeholder="Type or scan UUID" required autofocus>
+                            <datalist id="instrumentsList">
+                                {% for instrument in instruments %}
+                                    <option value="{{ instrument.uuid }}">
+                                        {{ instrument.brand }} {{ instrument.instrument_type }} - {{ instrument.uuid }}
+                                    </option>
+                                {% endfor %}
+                            </datalist>
+                            <small class="form-text text-muted">
+                                Start typing to see available instruments or scan barcode
+                            </small>
+                        </div>
+
+                        <!-- Instrument Preview -->
+                        <div id="instrumentPreview" class="alert alert-info" style="display: none;">
+                            <strong><i class="fas fa-info-circle"></i> Selected Instrument:</strong>
+                            <div id="previewContent"></div>
+                        </div>
+
+                        <hr>
+
+                        <!-- Student Information -->
+                        <h5 class="mb-3"><i class="fas fa-user"></i> Student Information</h5>
+                        
+                        <div class="form-group">
+                            <label for="student_name">Full Name *</label>
+                            <input type="text" class="form-control" id="student_name" name="student_name" 
+                                   placeholder="John Doe" required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="student_email">Email Address *</label>
+                            <input type="email" class="form-control" id="student_email" name="student_email" 
+                                   placeholder="student@school.edu" required>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-group">
+                                    <label for="student_id">Student ID *</label>
+                                    <input type="text" class="form-control" id="student_id" name="student_id" 
+                                           placeholder="123456" required>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-group">
+                                    <label for="grad_year">Graduation Year *</label>
+                                    <input type="text" class="form-control" id="grad_year" name="grad_year" 
+                                           placeholder="2026" required>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="checkout_term">Checkout Term *</label>
+                            <select class="form-control" id="checkout_term" name="checkout_term" required>
+                                <option value="">Select checkout term...</option>
+                                <option value="School Year">School Year</option>
+                                <option value="Summer">Summer</option>
+                                <option value="Both">Both (School Year + Summer)</option>
+                            </select>
+                            <small class="form-text text-muted">
+                                How long will the student need this instrument?
+                            </small>
+                        </div>
+
+                        <!-- Condition -->
+                        <div class="form-group">
+                            <label for="condition_out">Condition at Checkout *</label>
+                            <select class="form-control" id="condition_out" name="condition_out" required>
+                                <option value="Excellent">Excellent</option>
+                                <option value="Good" selected>Good</option>
+                                <option value="Fair">Fair</option>
+                                <option value="Poor">Poor</option>
+                                <option value="Damaged">Damaged</option>
+                            </select>
+                        </div>
+
+                        <!-- Notes -->
+                        <div class="form-group">
+                            <label for="notes">Admin Notes (Optional)</label>
+                            <textarea class="form-control" id="notes" name="notes" rows="3" 
+                                      placeholder="Add any notes about this checkout..."></textarea>
+                        </div>
+
+                        <!-- Submit Button -->
+                        <div class="text-center mt-4">
+                            <button type="submit" class="btn btn-success btn-lg px-5">
+                                <i class="fas fa-check"></i> Complete Checkout
+                            </button>
+                            <a href="/admin" class="btn btn-secondary btn-lg px-5 ml-2">
+                                <i class="fas fa-times"></i> Cancel
+                            </a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Available Instruments List -->
+    <div class="row mt-5">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header bg-secondary text-white">
+                    <h5 class="mb-0"><i class="fas fa-list"></i> Available Instruments ({{ instruments|length }})</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover" id="availableInstruments">
+                            <thead>
+                                <tr>
+                                    <th>UUID</th>
+                                    <th>Brand</th>
+                                    <th>Type</th>
+                                    <th>Serial</th>
+                                    <th>Condition</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for instrument in instruments %}
+                                <tr>
+                                    <td><code>{{ instrument.uuid }}</code></td>
+                                    <td>{{ instrument.brand }}</td>
+                                    <td>{{ instrument.instrument_type }}</td>
+                                    <td>{{ instrument.serial_number or 'N/A' }}</td>
+                                    <td>
+                                        <span class="badge badge-info">{{ instrument.condition or 'Good' }}</span>
+                                    </td>
+                                    <td>
+                                        <button class="btn btn-sm btn-primary select-instrument" 
+                                                data-uuid="{{ instrument.uuid }}"
+                                                data-brand="{{ instrument.brand }}"
+                                                data-type="{{ instrument.instrument_type }}"
+                                                data-serial="{{ instrument.serial_number or 'N/A' }}"
+                                                data-condition="{{ instrument.condition or 'Good' }}">
+                                            <i class="fas fa-hand-pointer"></i> Select
+                                        </button>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .page-header {
+        padding-bottom: 1rem;
+        border-bottom: 2px solid #e9ecef;
+        margin-bottom: 2rem;
+    }
+    
+    .page-header h2 {
+        color: #0f3d47;
+        font-weight: 700;
+    }
+    
+    .card {
+        border: none;
+        border-radius: 10px;
+    }
+    
+    .card-header {
+        border-radius: 10px 10px 0 0 !important;
+    }
+    
+    #instrumentPreview {
+        margin-top: 1rem;
+    }
+    
+    .select-instrument {
+        cursor: pointer;
+    }
+</style>
+
+<script>
+$(document).ready(function() {
+    // Initialize DataTable for available instruments
+    $('#availableInstruments').DataTable({
+        pageLength: 10,
+        order: [[0, 'asc']],
+        language: {
+            search: "Filter instruments:"
+        }
+    });
+    
+    // Instrument UUID input change handler
+    $('#uuid').on('input', function() {
+        var uuid = $(this).val().trim();
+        if (uuid.length > 0) {
+            showInstrumentPreview(uuid);
+        } else {
+            $('#instrumentPreview').hide();
+        }
+    });
+    
+    // Select instrument button click
+    $('.select-instrument').on('click', function() {
+        var uuid = $(this).data('uuid');
+        var brand = $(this).data('brand');
+        var type = $(this).data('type');
+        var serial = $(this).data('serial');
+        var condition = $(this).data('condition');
+        
+        $('#uuid').val(uuid);
+        showInstrumentPreview(uuid, brand, type, serial, condition);
+        
+        // Scroll to form
+        $('html, body').animate({
+            scrollTop: $('#uuid').offset().top - 100
+        }, 500);
+        
+        // Focus on student name
+        $('#student_name').focus();
+    });
+    
+    function showInstrumentPreview(uuid, brand, type, serial, condition) {
+        if (!brand || !type) {
+            // Try to find from datalist
+            var option = $('#instrumentsList option[value="' + uuid + '"]').first();
+            if (option.length) {
+                var text = option.text();
+                var parts = text.split(' - ');
+                if (parts.length > 1) {
+                    var instrumentInfo = parts[0].trim();
+                    $('#previewContent').html('<p class="mb-0">' + instrumentInfo + '</p>');
+                    $('#instrumentPreview').show();
+                }
+            }
+        } else {
+            $('#previewContent').html(
+                '<p class="mb-0">' +
+                '<strong>' + brand + ' ' + type + '</strong><br>' +
+                'Serial: ' + serial + ' | Condition: ' + condition +
+                '</p>'
+            );
+            $('#instrumentPreview').show();
+        }
+    }
+});
+</script>
+{% endblock %}
