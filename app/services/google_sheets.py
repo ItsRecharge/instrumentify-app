@@ -1,23 +1,28 @@
 """Google Sheets integration service."""
 
 import csv
+import time
 
 
 class GoogleSheetsService:
     """Handle Google Sheets backup and Google Forms integration."""
     
     def __init__(self, config, instruments_csv):
-        self.enabled = config.get('GOOGLE_SHEETS_ENABLED', False)
+        # Keep a live reference to app.config so admin toggles take effect at runtime
+        self.config = config
         self.credentials_file = config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', '')
         self.backup_spreadsheet_id = config.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', '')
         self.backup_worksheet_name = config.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', '')
         self.forms_spreadsheet_id = config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', '')
         self.forms_worksheet_name = config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', '')
         self.instruments_csv = instruments_csv
+        # Simple in-memory cache for form responses to avoid repeated Sheets reads
+        self._requests_cache = {}
     
     def push_instruments(self):
         """Push instruments CSV to Google Sheets backup."""
-        if not self.enabled:
+        config = self.config
+        if not config.get('GOOGLE_SHEETS_ENABLED', False):
             return False
         
         try:
@@ -25,10 +30,13 @@ class GoogleSheetsService:
             from google.oauth2.service_account import Credentials
             
             scopes = ["https://www.googleapis.com/auth/spreadsheets"]
-            creds = Credentials.from_service_account_file(self.credentials_file, scopes=scopes)
+            creds = Credentials.from_service_account_file(
+                config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', self.credentials_file),
+                scopes=scopes
+            )
             client = gspread.authorize(creds)
-            sheet = client.open_by_key(self.backup_spreadsheet_id)
-            ws = sheet.worksheet(self.backup_worksheet_name)
+            sheet = client.open_by_key(config.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', self.backup_spreadsheet_id))
+            ws = sheet.worksheet(config.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', self.backup_worksheet_name))
             
             # Read CSV and convert to list of lists
             rows = []
@@ -49,7 +57,8 @@ class GoogleSheetsService:
     
     def pull_instruments(self):
         """Pull instruments data from Google Sheets backup."""
-        if not self.enabled:
+        config = self.config
+        if not config.get('GOOGLE_SHEETS_ENABLED', False):
             return False
         
         try:
@@ -57,10 +66,13 @@ class GoogleSheetsService:
             from google.oauth2.service_account import Credentials
             
             scopes = ["https://www.googleapis.com/auth/spreadsheets"]
-            creds = Credentials.from_service_account_file(self.credentials_file, scopes=scopes)
+            creds = Credentials.from_service_account_file(
+                config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', self.credentials_file),
+                scopes=scopes
+            )
             client = gspread.authorize(creds)
-            sheet = client.open_by_key(self.backup_spreadsheet_id)
-            ws = sheet.worksheet(self.backup_worksheet_name)
+            sheet = client.open_by_key(config.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', self.backup_spreadsheet_id))
+            ws = sheet.worksheet(config.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', self.backup_worksheet_name))
             
             # Get all values
             all_values = ws.get_all_values()
@@ -76,7 +88,22 @@ class GoogleSheetsService:
             print(f"✗ Error pulling from Google Sheets: {e}")
             return False
     
-    def get_checkout_requests(self, instrument_model, include_processed=False):
+    def _get_cached_requests(self, include_processed, ttl_seconds):
+        """Return cached requests if still fresh."""
+        cache_key = f"requests_{include_processed}"
+        cached = self._requests_cache.get(cache_key)
+        if not cached:
+            return None
+        ts, data = cached
+        if time.time() - ts <= ttl_seconds:
+            return data
+        return None
+
+    def invalidate_requests_cache(self):
+        """Clear cached checkout requests (after approve/deny)."""
+        self._requests_cache = {}
+
+    def get_checkout_requests(self, instrument_model, include_processed=False, use_cache=True, cache_ttl=60):
         """
         Fetch checkout requests from Google Form responses sheet.
         
@@ -87,18 +114,27 @@ class GoogleSheetsService:
         Returns:
             List of request dictionaries
         """
-        if not self.enabled:
+        config = self.config
+        if not config.get('GOOGLE_SHEETS_ENABLED', False):
             return []
+
+        if use_cache:
+            cached = self._get_cached_requests(include_processed, cache_ttl)
+            if cached is not None:
+                return cached
         
         try:
             import gspread
             from google.oauth2.service_account import Credentials
             
             scopes = ["https://www.googleapis.com/auth/spreadsheets"]
-            creds = Credentials.from_service_account_file(self.credentials_file, scopes=scopes)
+            creds = Credentials.from_service_account_file(
+                config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', self.credentials_file),
+                scopes=scopes
+            )
             client = gspread.authorize(creds)
-            sheet = client.open_by_key(self.forms_spreadsheet_id)
-            ws = sheet.worksheet(self.forms_worksheet_name)
+            sheet = client.open_by_key(config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
+            ws = sheet.worksheet(config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', self.forms_worksheet_name))
             
             all_values = ws.get_all_values()
             if not all_values:
@@ -143,6 +179,9 @@ class GoogleSheetsService:
                     'instrument_found': bool(instrument),
                 })
             
+            if use_cache:
+                cache_key = f"requests_{include_processed}"
+                self._requests_cache[cache_key] = (time.time(), requests)
             return requests
         except Exception as e:
             print(f"✗ Error fetching checkout requests: {e}")
@@ -150,7 +189,8 @@ class GoogleSheetsService:
     
     def get_single_request(self, row_number):
         """Fetch a single checkout request by row number."""
-        if not self.enabled:
+        config = self.config
+        if not config.get('GOOGLE_SHEETS_ENABLED', False):
             return None
         
         try:
@@ -158,10 +198,13 @@ class GoogleSheetsService:
             from google.oauth2.service_account import Credentials
             
             scopes = ["https://www.googleapis.com/auth/spreadsheets"]
-            creds = Credentials.from_service_account_file(self.credentials_file, scopes=scopes)
+            creds = Credentials.from_service_account_file(
+                config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', self.credentials_file),
+                scopes=scopes
+            )
             client = gspread.authorize(creds)
-            sheet = client.open_by_key(self.forms_spreadsheet_id)
-            ws = sheet.worksheet(self.forms_worksheet_name)
+            sheet = client.open_by_key(config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
+            ws = sheet.worksheet(config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', self.forms_worksheet_name))
             
             header = ws.row_values(1)
             row_values = ws.row_values(row_number)

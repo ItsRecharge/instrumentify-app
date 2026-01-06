@@ -36,7 +36,23 @@
                                     <li><strong>Checkout Term:</strong> {{ req.checkout_term or '—' }}</li>
                                 </ul>
                                 
-                                {% if req.condition_images %}
+                                {% set form_ids = req.condition_image_ids if req.condition_image_ids is defined else [] %}
+                                {% if form_ids %}
+                                    <div class="mt-3">
+                                        <strong>Condition Images (from form):</strong>
+                                        <div class="d-flex flex-wrap" style="gap: 10px;">
+                                            {% for fid in form_ids %}
+                                                <div class="image-thumbnail" style="position: relative;">
+                                                    <img src="{{ url_for('api.serve_form_thumbnail', file_id=fid) }}"
+                                                         alt="Condition"
+                                                         width="110" height="110"
+                                                         style="object-fit: cover; border-radius: 6px; border: 2px solid #ddd;">
+                                                    <small style="position: absolute; bottom: 6px; right: 6px; background: rgba(0,0,0,0.7); color: white; padding: 2px 5px; border-radius: 3px; font-size: 0.7rem;">Form</small>
+                                                </div>
+                                            {% endfor %}
+                                        </div>
+                                    </div>
+                                {% elif req.condition_images %}
                                     <div class="mt-2">
                                         <strong>Condition Images (from form):</strong>
                                         <div>
@@ -129,9 +145,16 @@
                             <p id="overrideMessage{{ loop.index }}" class="text-danger font-weight-bold"></p>
                             <p>Click "Confirm Override" to force the checkout and override the previous assignment.</p>
                         </div>
-                        <div class="modal-footer">
-                            <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
-                            <button type="button" class="btn btn-warning" id="confirmOverrideBtn{{ loop.index }}">Confirm Override</button>
+                        <div class="modal-footer d-flex justify-content-between align-items-center">
+                            <div>
+                                <button type="button" class="btn btn-outline-info" id="emailCurrentBtn{{ loop.index }}">
+                                    <i class="fas fa-envelope"></i> Email Current Student to Return
+                                </button>
+                            </div>
+                            <div>
+                                <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                                <button type="button" class="btn btn-warning" id="confirmOverrideBtn{{ loop.index }}">Confirm Override</button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -151,6 +174,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const overrideInput{{ loop.index }} = document.getElementById('override{{ loop.index }}');
         const overrideModal{{ loop.index }} = new (window.bootstrap ? window.bootstrap.Modal : jQuery.fn.modal)(document.getElementById('overrideModal{{ loop.index }}'));
         const confirmOverrideBtn{{ loop.index }} = document.getElementById('confirmOverrideBtn{{ loop.index }}');
+        const emailCurrentBtn{{ loop.index }} = document.getElementById('emailCurrentBtn{{ loop.index }}');
+        let lastConflictPayload{{ loop.index }} = null;
         
         if (approveBtn{{ loop.index }}) {
             approveBtn{{ loop.index }}.addEventListener('click', function(e) {
@@ -167,6 +192,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (response.status === 409) {
                         // Conflict - instrument already checked out
                         return response.json().then(data => {
+                            lastConflictPayload{{ loop.index }} = data;
                             document.getElementById('overrideMessage{{ loop.index }}').textContent = data.message;
                             overrideModal{{ loop.index }}.show();
                             throw new Error('override_needed');
@@ -189,6 +215,35 @@ document.addEventListener('DOMContentLoaded', function() {
                     overrideInput{{ loop.index }}.value = 'true';
                     overrideModal{{ loop.index }}.hide();
                     approveForm{{ loop.index }}.submit();
+                });
+            }
+
+            if (emailCurrentBtn{{ loop.index }}) {
+                emailCurrentBtn{{ loop.index }}.addEventListener('click', function() {
+                    if (!lastConflictPayload{{ loop.index }}) {
+                        alert('No current holder info available. Try approving again to fetch it.');
+                        return;
+                    }
+
+                    const csrfField = approveForm{{ loop.index }}.querySelector('input[name="csrf_token"]');
+                    const csrfToken = csrfField ? csrfField.value : '';
+                    const endpoint = `/checkout_requests/${lastConflictPayload{{ loop.index }}.row_number}/remind-current`;
+
+                    fetch(endpoint, {
+                        method: 'POST',
+                        headers: {
+                            'X-CSRFToken': csrfToken
+                        }
+                    }).then(resp => resp.json().then(body => ({ resp, body })))
+                    .then(({ resp, body }) => {
+                        if (!resp.ok || !body.success) {
+                            throw new Error(body.error || 'Failed to send email');
+                        }
+                        alert('Reminder email sent to current student.');
+                    })
+                    .catch(err => {
+                        alert('Could not send reminder: ' + err.message);
+                    });
                 });
             }
         }

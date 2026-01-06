@@ -32,6 +32,7 @@ A comprehensive Flask-based web application for managing instrument inventory, c
 - **Instrument Inventory Management** - Add, edit, delete, search, and filter instruments
 - **Image Upload Support** - Multiple images per instrument
 - **Auto-save Notes** - Instrument notes automatically saved
+- **Public Pages** - Optional landing page, catalog, and features pages (toggleable)
 - **Security Hardening** - Built-in protection against XSS, CSV injection, brute force attacks (see Security Features below)
 
 ### Google Integration
@@ -62,6 +63,13 @@ A comprehensive Flask-based web application for managing instrument inventory, c
 - **Dropdown Deduplication** - Case-insensitive dropdown values
 
 > **Note:** All security features can be individually toggled in `config.py`. See [Security Configuration](#security-configuration) below.
+
+### Image Storage & Compression
+- **Storage Manager Service** - Handles Google Drive downloads and local thumbnail caching
+- **Hybrid Approach** - Downloads images on-demand from Drive, compresses and caches locally
+- **HEIC Support** - Automatically handles iPhone image format (HEIC/HEIF)
+- **Smart Caching** - Thumbnails cached locally after first download
+- **Form Integration** - Displays Google Form upload thumbnails in checkout requests and history
 
 ### Logging & Debugging
 - **Comprehensive Logging** - Detailed logs with file names, line numbers, and timestamps
@@ -332,6 +340,41 @@ If students submit checkout requests via Google Form:
    GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME = 'Form Responses'
    CHECKOUT_REQUESTS_CSV_FILENAME = 'checkout_requests.csv'
    ```
+
+### 6b. Configure Checkout Request Auto-Refresh (NEW!)
+
+To make checkout requests load instantly without waiting for Google Sheets:
+
+```python
+# In config/config_integrations.py:
+
+# Enable background refresh of checkout requests
+CHECKOUT_REQUESTS_AUTO_REFRESH_ENABLED = True
+
+# How often to pull fresh requests (in seconds)
+# Lower = faster updates but more API calls
+# 30 = every 30 seconds (recommended)
+# 60 = every minute
+# 300 = every 5 minutes
+CHECKOUT_REQUESTS_REFRESH_INTERVAL = 30
+```
+
+**How It Works:**
+- When the app starts, a background timer begins pulling fresh checkout requests from Google Forms
+- Requests are cached locally, so when admins visit the Checkout Requests page, data is instant
+- Cache automatically refreshes on the configured interval
+- Admin actions (approve/deny) invalidate the cache to show latest data
+
+**Benefits:**
+- No waiting for Google Sheets API calls
+- Instant page loads
+- Real-time sync in background
+- Reduces API quota usage (batched calls instead of per-page-visit)
+
+**Recommended Settings:**
+- **Active checkout workflow:** 30 seconds (updates every 30 seconds)
+- **Minimal activity:** 60-300 seconds (updates less frequently, saves API quota)
+- **Disable:** Set `CHECKOUT_REQUESTS_AUTO_REFRESH_ENABLED = False`
 
 ### 7. Configure Email Notifications (Optional)
 
@@ -1003,37 +1046,88 @@ sudo systemctl status instrument-tracker
 
 ```
 .
-├── app.py                           # Main Flask application
-├── config.py                        # Configuration (DO NOT COMMIT)
-├── config.example.py                # Configuration template
-├── requirements.txt                 # Python dependencies
-├── README.md                        # Quick start guide
-├── DOCUMENTATION.md                 # This file
-├── users.csv                        # User data (auto-generated)
-├── instruments.csv                  # Instrument inventory (auto-generated)
-├── checkout_requests.csv            # Processed checkout requests (auto-generated)
-├── checkout_history.csv             # Complete checkout audit trail (auto-generated)
-├── signup_codes.csv                 # Active signup codes (auto-generated)
-├── emailed_requests.csv             # Tracks which requests were emailed (auto-generated)
-├── logs/                            # Log files (auto-generated)
-│   ├── app.log                      # Main application log
-│   ├── email.log                    # Email operations log
-│   └── errors.log                   # Errors only
-├── google_ServiceAccount/           # Google credentials (DO NOT COMMIT)
+├── app.py                      # Main Flask application
+├── app/
+│   ├── __init__.py
+│   ├── models/                 # Data models
+│   │   ├── __init__.py
+│   │   ├── user.py             # User authentication
+│   │   ├── instrument.py       # Instrument CRUD
+│   │   └── checkout.py         # Checkout history
+│   ├── routes/                 # Route handlers (blueprints)
+│   │   ├── __init__.py
+│   │   ├── auth.py             # Login/signup
+│   │   ├── admin.py            # Admin dashboard
+│   │   ├── instruments.py      # Instrument management
+│   │   ├── checkout.py         # Checkout workflow
+│   │   └── api.py              # REST API endpoints
+│   ├── services/               # External integrations
+│   │   ├── __init__.py
+│   │   ├── email_service.py    # SMTP notifications
+│   │   ├── google_sheets.py    # Sheets backup/restore
+│   │   ├── audit.py            # Audit logging
+│   │   └── storage_manager.py  # Google Drive & image compression (NEW!)
+│   └── utils/                  # Utilities
+│       ├── __init__.py
+│       ├── helpers.py          # Common helpers
+│       └── security.py         # Security utilities
+├── config/                     # Configuration folder (DO NOT COMMIT - in .gitignore)
+│   ├── __init__.py
+│   ├── config.py               # Main config (SECRET_KEY, admin credentials)
+│   ├── config_server.py        # Server settings
+│   ├── config_security.py      # Security features
+│   ├── config_integrations.py  # Google Sheets, Email & Storage
+│   └── config_landing_page.py  # Landing page customization
+├── config_example/             # Example configuration (SAFE TO COMMIT)
+│   ├── README.md               # Setup instructions
+│   ├── __init__.py
+│   ├── config.py
+│   ├── config_server.py
+│   ├── config_security.py
+│   ├── config_integrations.py
+│   └── config_landing_page.py
+├── requirements.txt            # Python dependencies
+├── README.md                   # Quick start guide
+├── DOCUMENTATION.md            # This file
+├── SECURITY_DOCUMENTATION.md   # Security documentation
+├── data/                       # CSV data files (auto-generated, DO NOT COMMIT)
+│   ├── users.csv
+│   ├── instruments.csv
+│   ├── checkout_requests.csv
+│   ├── checkout_history.csv
+│   ├── signup_codes.csv
+│   └── emailed_requests.csv
+├── logs/                       # Log files (auto-generated, DO NOT COMMIT)
+│   ├── app.log
+│   ├── email.log
+│   └── errors.log
+├── google_ServiceAccount/      # Google credentials (DO NOT COMMIT)
 │   └── your-service-account.json
 ├── static/
-│   └── uploads/                     # Uploaded instrument images
+│   ├── style.css
+│   └── uploads/
+│       ├── compressed/         # Cached thumbnails (auto-generated)
+│       ├── full/               # Full-res temp downloads (auto-generated)
+│       └── cloud_metadata/     # Cloud image metadata (auto-generated)
+├── uploads/                    # User-uploaded instrument images
 └── templates/
     ├── base.html
     ├── login.html
     ├── signup.html
-    ├── home.html
-    ├── user_menu.html
+    ├── public_landing.html
+    ├── public_catalog.html
+    ├── features.html
+    ├── admin_base.html
+    ├── admin_dashboard.html
+    ├── admin_checkin.html
+    ├── admin_manual_checkout.html
+    ├── admin_settings.html
     ├── add_instrument.html
     ├── edit_instrument.html
     ├── instruments.html
     ├── checkout_requests.html
-    └── instrument_history.html
+    ├── instrument_history.html
+    └── user_menu.html
 ```
 
 ---

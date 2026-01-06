@@ -48,7 +48,7 @@ SECURITY_CSV_ESCAPING = True
 # ============================================
 # Validates and sanitizes user input
 SECURITY_INPUT_VALIDATION = True
-SECURITY_UUID_PATTERN = r'^[a-zA-Z0-9\-]{3,50}$'
+SECURITY_UUID_PATTERN = r'^[a-zA-Z0-9\-]{1,50}$'  # Regex for UUID validation (min 1 char, configurable)
 SECURITY_NAME_PATTERN = r'^[a-zA-Z\s\'\-]{1,50}$'
 SECURITY_NOTES_MAX_LENGTH = 500
 

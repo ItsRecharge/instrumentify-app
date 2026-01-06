@@ -12,7 +12,7 @@ import os
 import logging
 import threading
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import Flask, render_template, request, redirect, url_for, session, make_response, send_file, jsonify
 from flask_wtf.csrf import CSRFProtect
@@ -30,12 +30,12 @@ from app.models.instrument import InstrumentModel
 from app.models.checkout import CheckoutHistory, SignupCodeManager
 
 # Import services
-from app.services.email_service import EmailService, EmailedRequestTracker
+from app.services.email_service import EmailService, EmailedRequestTracker, ReturnReminderTracker, DailyAdminSummaryQueue
 from app.services.google_sheets import GoogleSheetsService
 from app.services.audit import AuditLogger, FeatureSettings
 
 # Import utilities
-from app.utils.helpers import get_dropdown_values, allowed_file, validate_mime_type
+from app.utils.helpers import get_dropdown_values, allowed_file, validate_mime_type, compute_due_date_for_term
 
 # ============================================
 # APPLICATION INITIALIZATION
@@ -157,6 +157,10 @@ CHECKOUT_REQUESTS_FILE = os.path.join(BASE_DIR, CHECKOUT_REQUESTS_CSV_FILENAME)
 SIGNUP_CODES_FILE = os.path.join(BASE_DIR, SIGNUP_CODES_CSV_FILENAME)
 FEATURE_SETTINGS_FILE = os.path.join(BASE_DIR, 'feature_settings.json')
 AUDIT_LOG_FILE = os.path.join(LOGS_DIR, 'audit.log')
+EMAILED_REQUESTS_FILE = os.path.join(BASE_DIR, EMAILED_REQUESTS_CSV_FILENAME)
+RETURN_REMINDERS_FILE = os.path.join(BASE_DIR, RETURN_REMINDERS_CSV_FILENAME)
+DAILY_ADMIN_SUMMARY_FILE = os.path.join(BASE_DIR, DAILY_ADMIN_SUMMARY_CSV_FILENAME)
+DAILY_ADMIN_SUMMARY_SENT_FILE = os.path.join(BASE_DIR, DAILY_ADMIN_SUMMARY_SENT_LOG)
 
 # ============================================
 # INITIALIZE MODELS & SERVICES
@@ -173,7 +177,9 @@ app.signup_manager = SignupCodeManager(SIGNUP_CODES_FILE, SIGNUP_CODE_EXPIRATION
 
 # Initialize services
 app.email_service = EmailService(app.config, APP_NAME)
-app.email_tracker = EmailedRequestTracker(os.path.join(BASE_DIR, EMAILED_REQUESTS_CSV_FILENAME))
+app.email_tracker = EmailedRequestTracker(EMAILED_REQUESTS_FILE)
+app.return_reminder_tracker = ReturnReminderTracker(RETURN_REMINDERS_FILE)
+app.daily_summary_queue = DailyAdminSummaryQueue(DAILY_ADMIN_SUMMARY_FILE, DAILY_ADMIN_SUMMARY_SENT_FILE)
 app.google_sheets = GoogleSheetsService(app.config, INSTRUMENT_FILE)
 app.audit_logger = AuditLogger(AUDIT_LOG_FILE)
 app.feature_settings = FeatureSettings(FEATURE_SETTINGS_FILE)
@@ -182,7 +188,7 @@ app.feature_settings = FeatureSettings(FEATURE_SETTINGS_FILE)
 app.storage_manager = None
 if STORAGE_MANAGEMENT_ENABLED:
     try:
-        from storage_manager import init_storage_manager
+        from app.services.storage_manager import init_storage_manager
         app.storage_manager = init_storage_manager(app, UPLOAD_FOLDER)
         app.logger.info("Storage manager initialized successfully")
     except ImportError:
@@ -222,6 +228,215 @@ def start_backup_timer():
         print(f"[Backup Timer] Started with interval of {GOOGLE_SHEETS_BACKUP_INTERVAL} seconds")
 
 # ============================================
+# CHECKOUT REQUESTS AUTO-REFRESH SCHEDULER
+# ============================================
+
+checkout_refresh_timer = None
+
+def schedule_checkout_refresh():
+    """Schedule periodic refresh of checkout requests from Google Forms."""
+    global checkout_refresh_timer
+    if GOOGLE_SHEETS_ENABLED and CHECKOUT_REQUESTS_AUTO_REFRESH_ENABLED:
+        try:
+            # Pull fresh checkout requests and cache them
+            requests = app.google_sheets.get_checkout_requests(
+                app.instrument_model,
+                include_processed=False,
+                use_cache=False,  # Force fresh pull from Google Sheets
+                cache_ttl=CHECKOUT_REQUESTS_REFRESH_INTERVAL
+            )
+            print(f"[Checkout Refresh] Synced {len(requests)} checkout request(s) at {datetime.now()}")
+        except Exception as e:
+            print(f"[Checkout Refresh] Error during scheduled refresh: {e}")
+        finally:
+            checkout_refresh_timer = threading.Timer(CHECKOUT_REQUESTS_REFRESH_INTERVAL, schedule_checkout_refresh)
+            checkout_refresh_timer.daemon = True
+            checkout_refresh_timer.start()
+
+def start_checkout_refresh_timer():
+    """Start the checkout refresh timer if configured."""
+    global checkout_refresh_timer
+    if GOOGLE_SHEETS_ENABLED and CHECKOUT_REQUESTS_AUTO_REFRESH_ENABLED:
+        checkout_refresh_timer = threading.Timer(CHECKOUT_REQUESTS_REFRESH_INTERVAL, schedule_checkout_refresh)
+        checkout_refresh_timer.daemon = True
+        checkout_refresh_timer.start()
+        print(f"[Checkout Refresh] Started with interval of {CHECKOUT_REQUESTS_REFRESH_INTERVAL} seconds")
+
+# ============================================
+# RETURN REMINDER SCHEDULER
+# ============================================
+
+return_reminder_timer = None
+
+
+def _parse_due_date(instrument):
+    """Resolve a due date from instrument fields with term-aware logic."""
+    due_str = (instrument.get('due_date') or '').strip()
+    checkout_str = (instrument.get('checkout_date') or '').strip()
+
+    def _parse(value):
+        try:
+            return datetime.fromisoformat(value)
+        except (ValueError, TypeError):
+            return None
+
+    if due_str:
+        parsed_due = _parse(due_str)
+        if parsed_due:
+            return parsed_due.date()
+
+    if checkout_str:
+        checkout_dt = _parse(checkout_str)
+        if checkout_dt:
+            return compute_due_date_for_term(checkout_dt, instrument.get('checkout_term'), app.config)
+
+    return None
+
+
+def _send_due_reminders():
+    """Scan checked-out instruments and send reminders when due."""
+    if not app.config.get('CHECKOUT_RETURN_REMINDERS_ENABLED', True):
+        return
+
+    now = datetime.now()
+    send_after_hour = app.config.get('CHECKOUT_REMINDER_SEND_HOUR', 8)
+    if now.hour < send_after_hour:
+        return
+
+    reminder_window = app.config.get('CHECKOUT_REMINDER_DAYS_BEFORE', 0)
+    today = now.date()
+
+    for instrument in app.instrument_model.get_all():
+        if instrument.get('checked_out') != 'Yes':
+            continue
+
+        due_date = _parse_due_date(instrument)
+        if not due_date:
+            continue
+
+        days_until_due = (due_date - today).days
+        if days_until_due > reminder_window:
+            continue
+
+        reminder_key = due_date.isoformat()
+        if app.return_reminder_tracker.was_sent(instrument.get('uuid'), reminder_key):
+            continue
+
+        student_email = (instrument.get('student_email') or '').strip()
+        if not student_email:
+            continue
+
+        instrument_info = {
+            'brand': instrument.get('brand', 'N/A'),
+            'type': instrument.get('instrument_type', 'N/A'),
+            'uuid': instrument.get('uuid', 'N/A'),
+        }
+
+        sent = app.email_service.send_return_reminder(
+            student_email,
+            instrument.get('student_name', 'Student'),
+            instrument_info,
+            due_date
+        )
+
+        if sent:
+            app.return_reminder_tracker.mark_sent(instrument.get('uuid'), reminder_key)
+
+
+def schedule_return_reminders():
+    """Timer callback to send return reminders periodically."""
+    global return_reminder_timer
+    try:
+        _send_due_reminders()
+    except Exception as e:
+        app.logger.error(f"Error while sending return reminders: {e}", exc_info=True)
+    finally:
+        interval = app.config.get('CHECKOUT_REMINDER_INTERVAL_SECONDS', 3600)
+        return_reminder_timer = threading.Timer(interval, schedule_return_reminders)
+        return_reminder_timer.daemon = True
+        return_reminder_timer.start()
+
+
+def start_return_reminder_timer():
+    """Start the return reminder timer if enabled."""
+    global return_reminder_timer
+    if not app.config.get('CHECKOUT_RETURN_REMINDERS_ENABLED', True):
+        return
+
+    interval = app.config.get('CHECKOUT_REMINDER_INTERVAL_SECONDS', 3600)
+    _send_due_reminders()
+    return_reminder_timer = threading.Timer(interval, schedule_return_reminders)
+    return_reminder_timer.daemon = True
+    return_reminder_timer.start()
+    print(f"[Return Reminders] Started with interval of {interval} seconds")
+
+# ============================================
+# DAILY ADMIN SUMMARY SCHEDULER
+# ============================================
+
+admin_summary_timer = None
+
+
+def _send_admin_daily_summary_if_due():
+    """Send one summary email per day when enabled and due."""
+    if not app.config.get('EMAIL_ENABLED', False):
+        return
+
+    if app.config.get('EMAIL_ADMIN_NOTIFICATION_MODE', 'daily_summary') != 'daily_summary':
+        return
+
+    now = datetime.now()
+    target_hour = app.config.get('EMAIL_DAILY_SUMMARY_HOUR', 18)
+    if now.hour < target_hour:
+        return
+
+    summary_date = now.date()
+    if app.daily_summary_queue.was_sent(summary_date):
+        return
+
+    pending = app.daily_summary_queue.get_for_date(summary_date)
+    if not pending:
+        return
+
+    admin_emails = app.user_model.get_all_emails()
+    if not admin_emails:
+        app.logger.warning("Daily summary skipped: no admin emails configured")
+        return
+
+    sent = app.email_service.send_admin_daily_summary(admin_emails, pending, summary_date)
+    if sent:
+        app.daily_summary_queue.mark_sent(summary_date)
+        app.daily_summary_queue.clear_date(summary_date)
+
+
+def schedule_admin_daily_summary():
+    """Timer callback to check and send the daily summary."""
+    global admin_summary_timer
+    try:
+        _send_admin_daily_summary_if_due()
+    except Exception as e:
+        app.logger.error(f"Error while sending daily summary: {e}", exc_info=True)
+    finally:
+        interval = max(900, app.config.get('CHECKOUT_REMINDER_INTERVAL_SECONDS', 3600))
+        admin_summary_timer = threading.Timer(interval, schedule_admin_daily_summary)
+        admin_summary_timer.daemon = True
+        admin_summary_timer.start()
+
+
+def start_admin_daily_summary_timer():
+    """Start the admin daily summary timer if the mode is enabled."""
+    global admin_summary_timer
+    if app.config.get('EMAIL_ADMIN_NOTIFICATION_MODE', 'daily_summary') != 'daily_summary':
+        return
+
+    interval = max(900, app.config.get('CHECKOUT_REMINDER_INTERVAL_SECONDS', 3600))
+    _send_admin_daily_summary_if_due()
+    admin_summary_timer = threading.Timer(interval, schedule_admin_daily_summary)
+    admin_summary_timer.daemon = True
+    admin_summary_timer.start()
+    print(f"[Admin Daily Summary] Started with interval of {interval} seconds")
+
+# ============================================
 # TEMPLATE FILTERS & CONTEXT PROCESSORS
 # ============================================
 
@@ -246,6 +461,10 @@ def as_datetime(date_string):
 def check_user_authentication():
     """Global authentication check before every request."""
     allowed_routes = ['auth.login', 'auth.signup', 'static', 'index', 'public_catalog', 'catalog', 'features']
+    
+    # Skip auth check for API routes that handle their own authentication
+    if request.endpoint and request.endpoint.startswith('api.'):
+        return None
     
     if 'user' not in session:
         user = request.cookies.get('user')
@@ -336,4 +555,7 @@ def page_not_found(e):
 
 if __name__ == '__main__':
     start_backup_timer()
+    start_checkout_refresh_timer()
+    start_return_reminder_timer()
+    start_admin_daily_summary_timer()
     app.run(host='0.0.0.0', port=5001, debug=DEBUG)

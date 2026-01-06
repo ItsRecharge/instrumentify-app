@@ -134,7 +134,7 @@ def validate_name(name, max_length=50):
     return bool(re.match(r"^[a-zA-Z\s\'-]{1,}$", name))
 
 
-def validate_uuid(uuid_code, pattern=r'^[a-zA-Z0-9-]{3,50}$'):
+def validate_uuid(uuid_code, pattern=r'^[a-zA-Z0-9-]{1,50}$'):
     """Validate UUID format."""
     return bool(re.match(pattern, uuid_code))
 

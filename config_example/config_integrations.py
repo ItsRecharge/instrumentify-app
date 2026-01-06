@@ -71,3 +71,8 @@ EMAIL_HOST = 'smtp.gmail.com'
 EMAIL_PORT = 587
 EMAIL_ADDRESS = 'your-email@gmail.com'
 EMAIL_PASSWORD = 'your-16-char-app-password'
+
+# Admin notification mode: 'daily_summary' (one email per day) or 'per_request' (every request)
+EMAIL_ADMIN_NOTIFICATION_MODE = 'daily_summary'
+# Local send time for the daily summary (24h clock). Used only when mode = 'daily_summary'.
+EMAIL_DAILY_SUMMARY_HOUR = 18

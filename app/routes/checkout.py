@@ -2,6 +2,7 @@
 
 import os
 from datetime import datetime
+from app.utils.helpers import compute_due_date_for_term
 
 from flask import Blueprint, current_app, request, redirect, url_for, session, flash, render_template, jsonify
 
@@ -9,6 +10,39 @@ from app.models.checkout import CheckoutRequestTracker
 
 
 checkout_bp = Blueprint('checkout', __name__)
+
+
+@checkout_bp.route('/checkout_requests/<int:row_number>/remind-current', methods=['POST'])
+def remind_current_holder(row_number):
+    """Email the current student to return the instrument before overriding."""
+    if 'user' not in session:
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 401
+
+    req = current_app.google_sheets.get_single_request(row_number)
+    if not req:
+        return jsonify({'success': False, 'error': 'Request not found'}), 404
+
+    uuid_code = req.get('uuid')
+    instrument = current_app.instrument_model.get_by_uuid(uuid_code)
+    if not instrument or instrument.get('checked_out') != 'Yes':
+        return jsonify({'success': False, 'error': 'Instrument not currently checked out'}), 400
+
+    student_email = instrument.get('student_email', '').strip()
+    student_name = instrument.get('student_name', 'Student')
+    if not student_email:
+        return jsonify({'success': False, 'error': 'No email on file for current holder'}), 400
+
+    due_date = instrument.get('due_date') or ''
+    instrument_info = {
+        'brand': instrument.get('brand', 'N/A'),
+        'type': instrument.get('instrument_type', 'N/A'),
+        'uuid': instrument.get('uuid', 'N/A'),
+    }
+
+    sent = current_app.email_service.send_return_reminder(student_email, student_name, instrument_info, due_date or None)
+    if sent:
+        return jsonify({'success': True})
+    return jsonify({'success': False, 'error': 'Failed to send email'}), 500
 
 
 @checkout_bp.route('/admin/checkout-requests')
@@ -22,15 +56,32 @@ def checkout_requests():
         flash('Google Sheets integration is disabled.', 'warning')
         return redirect(url_for('admin.dashboard'))
 
-    requests = current_app.google_sheets.get_checkout_requests(current_app.instrument_model, include_processed=False)
+    requests = current_app.google_sheets.get_checkout_requests(
+        current_app.instrument_model,
+        include_processed=False,
+        use_cache=True,
+        cache_ttl=60,
+    )
+
+    # Attach parsed Drive file IDs for inline thumbnails
+    if current_app.storage_manager:
+        for req in requests:
+            req['condition_image_ids'] = current_app.storage_manager.extract_file_ids(req.get('condition_images', ''))
 
     if current_app.config.get('EMAIL_ENABLED'):
         admin_emails = current_app.user_model.get_all_emails()
+        notify_mode = current_app.config.get('EMAIL_ADMIN_NOTIFICATION_MODE', 'daily_summary')
         for req in requests:
             row_num = req.get('row_number')
-            if not current_app.email_tracker.was_emailed(row_num):
+            if current_app.email_tracker.was_emailed(row_num):
+                continue
+
+            if notify_mode == 'per_request':
                 if current_app.email_service.send_admin_notification(admin_emails, req):
                     current_app.email_tracker.mark_emailed(row_num)
+            else:
+                current_app.daily_summary_queue.add_request(row_num, req, datetime.now().date())
+                current_app.email_tracker.mark_emailed(row_num)
 
     return render_template('checkout_requests.html', requests=requests, config=current_app.config)
 
@@ -95,7 +146,10 @@ def _handle_approve_checkout(row_number):
         return jsonify({
             'needs_override': True,
             'message': f'This instrument is already checked out by {current_student}',
-            'row_number': row_number
+            'row_number': row_number,
+            'uuid': uuid_code,
+            'student_email': instrument.get('student_email', ''),
+            'due_date': instrument.get('due_date', ''),
         }), 409
 
     old_student = instrument.get('student_name') if instrument.get('checked_out') == 'Yes' else None
@@ -116,16 +170,22 @@ def _handle_approve_checkout(row_number):
     prior_notes = instrument.get('notes', '').strip()
     new_notes = f"{prior_notes}\n{extra_note}" if prior_notes else extra_note
 
+    due_date = compute_due_date_for_term(checkout_date, term, current_app.config)
+
     current_app.instrument_model.update(uuid_code, {
         'checked_out': 'Yes',
         'location': '',
         'student_name': req.get('student_name', ''),
         'grad_year': req.get('grad_year', ''),
         'student_id': req.get('student_id', ''),
+        'checkout_term': term,
+        'checkout_date': checkout_date.isoformat(),
+        'due_date': due_date.isoformat(),
         'notes': new_notes,
     })
 
     _tracker().save_status(row_number, 'approved', f"UUID {uuid_code} - Term {term}")
+    current_app.google_sheets.invalidate_requests_cache()
 
     condition_images = req.get('condition_images', '')
     storage_location = 'unknown'
@@ -193,6 +253,7 @@ def _handle_deny_checkout(row_number):
 
     reason = request.form.get('reason', '').strip()
     _tracker().save_status(row_number, 'denied', reason)
+    current_app.google_sheets.invalidate_requests_cache()
 
     current_app.checkout_history.add_entry(
         instrument_uuid=req.get('uuid', ''),

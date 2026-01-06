@@ -115,6 +115,35 @@
                                     {% endfor %}
                                 </div>
                             </div>
+                            {% elif entry.condition_image_ids %}
+                            <div style="margin: 15px 0; padding: 10px; background: #f8f9fa; border-radius: 5px;">
+                                <strong style="display: block; margin-bottom: 10px;">Condition Images (Google Form)</strong>
+                                <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+                                    {% for fid in entry.condition_image_ids %}
+                                        <div class="image-thumbnail" style="position: relative; cursor: pointer;" onclick="expandImage(this)">
+                                            <img src="{{ url_for('api.serve_form_thumbnail', file_id=fid) }}"
+                                                 alt="Condition"
+                                                 style="width: 120px; height: 120px; object-fit: cover; border-radius: 5px; border: 2px solid #ddd; transition: border-color 0.3s;"
+                                                 onmouseover="this.style.borderColor='#ffc107'"
+                                                 onmouseout="this.style.borderColor='#ddd'"
+                                                 data-full-res-id="{{ fid }}">
+                                            <small style="position: absolute; bottom: 5px; right: 5px; background: rgba(255,193,7,0.9); color: black; padding: 2px 5px; border-radius: 3px; font-size: 0.75rem;">FORM</small>
+                                        </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                            {% elif entry.condition_images %}
+                            <div style="margin: 15px 0; padding: 10px; background: #fdf7e3; border-radius: 5px;">
+                                <strong style="display: block; margin-bottom: 8px;">Condition Images (Google Form)</strong>
+                                {% set raw_links = entry.condition_images.replace(';', ',').split(',') %}
+                                {% for link in raw_links %}
+                                    {% if link.strip() %}
+                                        <div style="margin-bottom: 6px;">
+                                            <a href="{{ link.strip() }}" target="_blank" rel="noopener" style="word-break: break-all;">{{ link.strip() }}</a>
+                                        </div>
+                                    {% endif %}
+                                {% endfor %}
+                            </div>
                             {% else %}
                             <small style="color: #999; font-style: italic;">No condition images recorded</small>
                             {% endif %}
@@ -212,6 +241,35 @@
                                             {% endif %}
                                         {% endfor %}
                                     </div>
+                                </div>
+                                {% elif entry.condition_image_ids %}
+                                <div style="margin: 15px 0; padding: 10px; background: #f8f9fa; border-radius: 5px;">
+                                    <strong style="display: block; margin-bottom: 10px;">Condition Images (Google Form)</strong>
+                                    <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+                                        {% for fid in entry.condition_image_ids %}
+                                            <div class="image-thumbnail" style="position: relative; cursor: pointer;" onclick="expandImage(this)">
+                                                <img src="{{ url_for('api.serve_form_thumbnail', file_id=fid) }}" 
+                                                     alt="Condition" 
+                                                     style="width: 120px; height: 120px; object-fit: cover; border-radius: 5px; border: 2px solid #ddd; transition: border-color 0.3s;"
+                                                     onmouseover="this.style.borderColor='#ffc107'"
+                                                     onmouseout="this.style.borderColor='#ddd'"
+                                                     data-full-res-id="{{ fid }}">
+                                                <small style="position: absolute; bottom: 5px; right: 5px; background: rgba(255,193,7,0.9); color: black; padding: 2px 5px; border-radius: 3px; font-size: 0.75rem;">FORM</small>
+                                            </div>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                {% elif entry.condition_images %}
+                                <div style="margin: 15px 0; padding: 10px; background: #fdf7e3; border-radius: 5px;">
+                                    <strong style="display: block; margin-bottom: 8px;">Condition Images (Google Form)</strong>
+                                    {% set raw_links = entry.condition_images.replace(';', ',').split(',') %}
+                                    {% for link in raw_links %}
+                                        {% if link.strip() %}
+                                            <div style="margin-bottom: 6px;">
+                                                <a href="{{ link.strip() }}" target="_blank" rel="noopener" style="word-break: break-all;">{{ link.strip() }}</a>
+                                            </div>
+                                        {% endif %}
+                                    {% endfor %}
                                 </div>
                                 {% else %}
                                 <small style="color: #999; font-style: italic;">No condition images recorded</small>

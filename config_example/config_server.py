@@ -22,6 +22,20 @@ CHECKOUT_HISTORY_FILENAME = 'data/checkout_history.csv'
 CHECKOUT_REQUESTS_CSV_FILENAME = 'data/checkout_requests.csv'
 EMAILED_REQUESTS_CSV_FILENAME = 'data/emailed_requests.csv'
 SIGNUP_CODES_CSV_FILENAME = 'data/signup_codes.csv'
+RETURN_REMINDERS_CSV_FILENAME = 'data/return_reminders.csv'
+DAILY_ADMIN_SUMMARY_CSV_FILENAME = 'data/daily_admin_summary.csv'
+DAILY_ADMIN_SUMMARY_SENT_LOG = 'data/daily_admin_summary_sent.txt'
+
+# Checkout duration and reminders
+CHECKOUT_LOAN_PERIOD_DAYS = 90
+CHECKOUT_RETURN_REMINDERS_ENABLED = True
+CHECKOUT_REMINDER_DAYS_BEFORE = 2
+CHECKOUT_REMINDER_INTERVAL_SECONDS = 3600
+CHECKOUT_REMINDER_SEND_HOUR = 8
+
+# School year term boundaries (MM-DD format)
+SCHOOL_YEAR_START_MM_DD = '08-15'
+SCHOOL_YEAR_END_MM_DD = '06-15'
 
 # ============================================
 # SIGNUP CODE SETTINGS

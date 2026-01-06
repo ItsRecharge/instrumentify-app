@@ -73,6 +73,28 @@ class CheckoutHistory:
         except FileNotFoundError:
             return []
 
+    def log_checkout(self, uuid, student_name, student_email='', student_id='', grad_year='', checkout_term='', condition_out='', admin_user='Unknown', admin_notes=''):
+        """Compatibility helper for manual checkout logging."""
+        note_parts = [admin_notes or f'Manual checkout - {checkout_term or "Unknown"}']
+        if condition_out:
+            note_parts.append(f'Condition out: {condition_out}')
+        note_parts.append(f'Admin: {admin_user}')
+        composed_notes = ' | '.join([p for p in note_parts if p])
+        self.add_entry(
+            instrument_uuid=uuid,
+            student_name=student_name,
+            student_email=student_email,
+            student_id=student_id,
+            grad_year=grad_year,
+            checkout_term=checkout_term,
+            condition_images='',
+            action_type='checkout',
+            admin_notes=composed_notes,
+            storage_location='unknown',
+            local_image_paths='',
+            cloud_file_ids='',
+        )
+
 
 class SignupCodeManager:
     """Manage time-limited signup codes."""

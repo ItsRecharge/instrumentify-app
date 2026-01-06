@@ -10,8 +10,8 @@ class InstrumentModel:
     
     FIELDNAMES = [
         'brand', 'instrument_type', 'serial_number', 'uuid', 'condition',
-        'checked_out', 'location', 'student_name', 'grad_year', 'student_id',
-        'notes', 'images'
+        'checked_out', 'location', 'student_name', 'student_email', 'grad_year', 'student_id',
+        'checkout_term', 'checkout_date', 'due_date', 'notes', 'images'
     ]
     
     def __init__(self, csv_file, config):
@@ -90,6 +90,13 @@ class InstrumentModel:
             self._write_all(instruments)
         
         return found
+
+    def update_instrument(self, uuid, **updates):
+        """Backward-compatible helper that filters to known fields before updating."""
+        allowed_updates = {k: v for k, v in updates.items() if k in self.FIELDNAMES}
+        if not allowed_updates:
+            return False
+        return self.update(uuid, allowed_updates)
     
     def delete(self, uuid):
         """
@@ -127,9 +134,13 @@ class InstrumentModel:
                 student_name = instrument.get('student_name', '')
                 instrument['checked_out'] = 'No'
                 instrument['student_name'] = ''
+                instrument['student_email'] = ''
                 instrument['student_id'] = ''
                 instrument['grad_year'] = ''
                 instrument['location'] = ''
+                instrument['checkout_term'] = ''
+                instrument['checkout_date'] = ''
+                instrument['due_date'] = ''
                 found = True
                 break
         
@@ -153,9 +164,13 @@ class InstrumentModel:
             if instrument.get('uuid') in uuids:
                 instrument['checked_out'] = 'No'
                 instrument['student_name'] = ''
+                instrument['student_email'] = ''
                 instrument['student_id'] = ''
                 instrument['grad_year'] = ''
                 instrument['location'] = ''
+                instrument['checkout_term'] = ''
+                instrument['checkout_date'] = ''
+                instrument['due_date'] = ''
                 count += 1
         
         if count > 0:

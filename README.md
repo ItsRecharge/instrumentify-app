@@ -47,7 +47,7 @@ A Flask-based web application for managing music school instrument inventory, ch
    - `config/config.py` - Main config (SECRET_KEY, admin credentials)
    - `config/config_server.py` - Server settings, file handling, CSV paths
    - `config/config_security.py` - Security features (rate limiting, passwords, etc.)
-   - `config/config_integrations.py` - Google Sheets, Email notifications
+   - `config/config_integrations.py` - Google Sheets, Email notifications, Storage Management
    - `config/config_landing_page.py` - Landing page customization (logo, text, features)
    
    See the [Configuration](#configuration) section below for detailed customization options.
@@ -77,7 +77,8 @@ A Flask-based web application for managing music school instrument inventory, ch
 - **User Authentication** - Secure login with signup code generation system
 - **Auto-save** - Instrument notes save automatically every 2 seconds
 - **Search & Filter** - Find instruments by UUID, brand, type, serial number, condition, or availability
-
+- **Public Access** - Enable public pages for students to browse catalog (landing page, catalog, features page)
+  - All toggleable in `config/config_landing_page.py`
 ### 🔐 Security (Toggleable)
 - **Rate Limiting** - Brute force protection (5 attempts per 5 minutes)
 - **Strong Passwords** - Enforced complexity (8+ chars, uppercase, lowercase, numbers)
@@ -92,25 +93,25 @@ All security features can be toggled individually in `config.py`.
 - **Automatic Backup** - Real-time, scheduled, or manual backups
 - **Restore from Sheets** - Recover data from Google Sheets
 - **Form Integration** - Process checkout requests from Google Forms with file uploads
+- **Fast Checkout Requests** - Background auto-refresh keeps checkout requests up-to-date (configurable interval)
 
-### 💾 Intelligent Storage Management (New!)
+### 💾 Intelligent Storage Management (NEW!)
 - **Hybrid Storage** - Automatically distributes images between Google Drive (full-res) and local server (compressed)
-- **Smart Prioritization** - Keeps recent/important images at full resolution on cloud
-- **Auto-Optimization** - Compresses older images locally to save cloud storage
-- **Storage Monitoring** - Real-time tracking of Drive and local disk usage
-- **Automatic Cleanup** - Removes old cloud files when storage is critical
-- **Configurable Split** - Adjust cloud vs local storage ratio (default: 30% cloud, 70% local)
-- **Dashboard Integration** - Visual storage metrics and warnings in admin panel
+- **Smart Caching** - Downloads full-resolution from Drive, generates and caches compressed thumbnails locally
+- **HEIC Support** - Handles iPhone image format (HEIC/HEIF) via pillow-heif
+- **Form Integration** - Displays Google Form upload thumbnails in checkout requests and instrument history
+- **Thumbnail Display** - Quick preview images with fallback to full-resolution on click
+- **Dashboard Integration** - Storage metrics visible in admin panel
 
 The system automatically processes images from Google Form uploads:
-- **New Checkouts**: Images from last 365 days → Full resolution on Google Drive
-- **Older Images**: Automatically compressed and stored locally (1920x1080, 85% quality)
-- **Dynamic Rebalancing**: Adjusts strategy when storage is running low
-- **Zero Data Loss**: Original files always retained on Google Drive initially
+- **Form Uploads**: Images from Google Forms stored in Drive with links in spreadsheet
+- **On-Demand Download**: First request downloads from Drive and compresses for thumbnail display
+- **Local Caching**: Subsequent requests serve cached thumbnail (no Drive API calls)
+- **First Visitor Optimized**: System lazy-loads, scales as needed
 
 ### 📧 Email Notifications (Optional)
-- **Admin Alerts** - Notifications for new checkout requests
-- **Student Notifications** - Automatic approval/denial emails
+- **Admin Alerts** - Beautiful HTML emails for new checkout requests with action button
+- **Student Notifications** - Automatic approval/denial emails with styling
 - **Gmail Support** - Works with Gmail app passwords
 
 ### 📋 Checkout Management
@@ -119,6 +120,16 @@ The system automatically processes images from Google Form uploads:
 - **Override Protection** - Warns if instrument already checked out
 - **Complete History** - Audit trail of all actions with timestamps and images
 - **Per-Instrument History** - View checkout history for any instrument with condition photos
+- **Form Image Thumbnails** - Automatically download and compress images from Google Form uploads for thumbnail display
+- **Auto-Refresh** - Background process continuously syncs checkout requests for instant availability
+
+### 💾 Image Storage Management (NEW!)
+- **Storage Manager Service** - Located in `app/services/storage_manager.py`
+- **Google Drive Download** - Download full-resolution images from Google Form uploads
+- **Local Compression** - Automatically compress and cache thumbnails (1920x1080, 85% quality JPEG)
+- **iPhone HEIC Support** - Handles HEIC format images from iPhones via pillow-heif
+- **Smart Caching** - First request downloads from Drive, subsequent requests serve cached thumbnail
+- **Checkout History** - Images displayed in checkout request approval page and instrument history timeline
 
 ## Configuration
 
@@ -192,7 +203,12 @@ The configuration is split into a folder with multiple modules:
    - Google Sheets integration (spreadsheet ID, credentials, backup mode)
    - Email notification configuration (SMTP settings, Gmail app password)
    - Checkout request email settings
-   - **Intelligent Storage Management** (NEW - cloud/local image distribution)
+   - Intelligent Storage Management (cloud/local image distribution)
+   - **Checkout Request Auto-Refresh (NEW)**
+     - `CHECKOUT_REQUESTS_AUTO_REFRESH_ENABLED` - Enable background sync (default: True)
+     - `CHECKOUT_REQUESTS_REFRESH_INTERVAL` - Sync interval in seconds (default: 30)
+     - Background process continuously pulls fresh checkout requests to keep them cached and ready
+     - Recommended: 30-60 seconds for active checkout workflow
 
 **5. config/config_landing_page.py** (Public Landing Page & Branding)
    - Enable/disable toggles (landing page, public catalog)
@@ -450,6 +466,15 @@ Enable email alerts for checkout requests:
 ```
 .
 ├── app.py                      # Main Flask application
+├── app/
+│   ├── models/                 # Data models (user, instrument, checkout)
+│   ├── routes/                 # Route handlers (auth, admin, api, etc.)
+│   ├── services/               # External integrations
+│   │   ├── email_service.py
+│   │   ├── google_sheets.py
+│   │   ├── audit.py
+│   │   └── storage_manager.py  # Google Drive & image compression
+│   └── utils/                  # Utilities (security, helpers)
 ├── config/                     # Configuration folder (DO NOT COMMIT - in .gitignore)
 │   ├── __init__.py
 │   ├── config.py               # Main config (SECRET_KEY, admin credentials)

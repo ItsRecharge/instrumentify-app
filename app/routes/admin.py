@@ -6,6 +6,7 @@ import csv
 import io
 from flask import Blueprint, request, redirect, url_for, session, flash, render_template, jsonify, make_response, current_app
 from datetime import datetime
+from app.utils.helpers import compute_due_date_for_term
 from config import ADMIN_EMAIL
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/admin')
@@ -43,6 +44,16 @@ def settings():
         return redirect(url_for('auth.login'))
     
     if request.method == 'POST':
+        def _get_int(name, default):
+            try:
+                return int(request.form.get(name, default))
+            except (TypeError, ValueError):
+                return default
+        
+        def _get_str(name, default=''):
+            value = request.form.get(name, default)
+            return value.strip() if value is not None else (default or '')
+
         # Update feature settings
         feature_fields = [
             'audit_logging_enabled',
@@ -69,6 +80,63 @@ def settings():
             'SECURITY_DEDUPLICATE_DROPDOWNS': 'SECURITY_DEDUPLICATE_DROPDOWNS' in request.form,
             'GOOGLE_SHEETS_ENABLED': 'GOOGLE_SHEETS_ENABLED' in request.form,
             'EMAIL_ENABLED': 'EMAIL_ENABLED' in request.form,
+            'SECURITY_RATE_LIMIT_ATTEMPTS': _get_int('SECURITY_RATE_LIMIT_ATTEMPTS', current_app.config.get('SECURITY_RATE_LIMIT_ATTEMPTS', 5)),
+            'SECURITY_RATE_LIMIT_WINDOW': _get_int('SECURITY_RATE_LIMIT_WINDOW', current_app.config.get('SECURITY_RATE_LIMIT_WINDOW', 300)),
+            'SECURITY_PASSWORD_MIN_LENGTH': _get_int('SECURITY_PASSWORD_MIN_LENGTH', current_app.config.get('SECURITY_PASSWORD_MIN_LENGTH', 8)),
+            'SECURITY_PASSWORD_REQUIRE_UPPERCASE': 'SECURITY_PASSWORD_REQUIRE_UPPERCASE' in request.form,
+            'SECURITY_PASSWORD_REQUIRE_LOWERCASE': 'SECURITY_PASSWORD_REQUIRE_LOWERCASE' in request.form,
+            'SECURITY_PASSWORD_REQUIRE_NUMBER': 'SECURITY_PASSWORD_REQUIRE_NUMBER' in request.form,
+            'SECURITY_MAX_UPLOAD_SIZE_MB': _get_int('SECURITY_MAX_UPLOAD_SIZE_MB', current_app.config.get('SECURITY_MAX_UPLOAD_SIZE_MB', 50)),
+            'SECURITY_SESSION_COOKIE_HTTPONLY': 'SECURITY_SESSION_COOKIE_HTTPONLY' in request.form,
+            'SECURITY_SESSION_COOKIE_SECURE': 'SECURITY_SESSION_COOKIE_SECURE' in request.form,
+            'SECURITY_SESSION_COOKIE_SAMESITE': _get_str('SECURITY_SESSION_COOKIE_SAMESITE', current_app.config.get('SECURITY_SESSION_COOKIE_SAMESITE', 'Lax')),
+            'SIGN_IN_ATTEMPTS_ENABLED': 'SIGN_IN_ATTEMPTS_ENABLED' in request.form,
+            # Integrations - Google Sheets
+            'GOOGLE_SHEETS_BACKUP_MODE': _get_str('GOOGLE_SHEETS_BACKUP_MODE', current_app.config.get('GOOGLE_SHEETS_BACKUP_MODE', 'on_edit')),
+            'GOOGLE_SHEETS_BACKUP_INTERVAL': _get_int('GOOGLE_SHEETS_BACKUP_INTERVAL', current_app.config.get('GOOGLE_SHEETS_BACKUP_INTERVAL', 300)),
+            'GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID': _get_str('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', current_app.config.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', '')),
+            'GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME': _get_str('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', current_app.config.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', '')),
+            'GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID': _get_str('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', current_app.config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', '')),
+            'GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME': _get_str('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', current_app.config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', '')),
+            'GOOGLE_SHEETS_CREDENTIALS_FILE': _get_str('GOOGLE_SHEETS_CREDENTIALS_FILE', current_app.config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', '')),
+            # Storage management
+            'STORAGE_MANAGEMENT_ENABLED': 'STORAGE_MANAGEMENT_ENABLED' in request.form,
+            'GOOGLE_DRIVE_STORAGE_LIMIT_GB': _get_int('GOOGLE_DRIVE_STORAGE_LIMIT_GB', current_app.config.get('GOOGLE_DRIVE_STORAGE_LIMIT_GB', 15)),
+            'GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT': _get_int('GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT', current_app.config.get('GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT', 80)),
+            'LOCAL_STORAGE_WARNING_THRESHOLD_GB': _get_int('LOCAL_STORAGE_WARNING_THRESHOLD_GB', current_app.config.get('LOCAL_STORAGE_WARNING_THRESHOLD_GB', 5)),
+            'CLOUD_STORAGE_PRIORITY_PERCENT': _get_int('CLOUD_STORAGE_PRIORITY_PERCENT', current_app.config.get('CLOUD_STORAGE_PRIORITY_PERCENT', 30)),
+            'LOCAL_COMPRESSION_QUALITY': _get_int('LOCAL_COMPRESSION_QUALITY', current_app.config.get('LOCAL_COMPRESSION_QUALITY', 85)),
+            'LOCAL_COMPRESSION_MAX_WIDTH': _get_int('LOCAL_COMPRESSION_MAX_WIDTH', current_app.config.get('LOCAL_COMPRESSION_MAX_WIDTH', 1920)),
+            'LOCAL_COMPRESSION_MAX_HEIGHT': _get_int('LOCAL_COMPRESSION_MAX_HEIGHT', current_app.config.get('LOCAL_COMPRESSION_MAX_HEIGHT', 1080)),
+            'PRIORITY_IMAGE_AGE_DAYS': _get_int('PRIORITY_IMAGE_AGE_DAYS', current_app.config.get('PRIORITY_IMAGE_AGE_DAYS', 365)),
+            'AUTO_CLEANUP_ENABLED': 'AUTO_CLEANUP_ENABLED' in request.form,
+            'AUTO_CLEANUP_THRESHOLD_PERCENT': _get_int('AUTO_CLEANUP_THRESHOLD_PERCENT', current_app.config.get('AUTO_CLEANUP_THRESHOLD_PERCENT', 90)),
+            'MIN_IMAGE_RETENTION_DAYS': _get_int('MIN_IMAGE_RETENTION_DAYS', current_app.config.get('MIN_IMAGE_RETENTION_DAYS', 180)),
+            'AUTO_REBALANCE_ENABLED': 'AUTO_REBALANCE_ENABLED' in request.form,
+            'REBALANCE_CHECK_INTERVAL_HOURS': _get_int('REBALANCE_CHECK_INTERVAL_HOURS', current_app.config.get('REBALANCE_CHECK_INTERVAL_HOURS', 24)),
+            # Email
+            'EMAIL_HOST': _get_str('EMAIL_HOST', current_app.config.get('EMAIL_HOST', '')),
+            'EMAIL_PORT': _get_int('EMAIL_PORT', current_app.config.get('EMAIL_PORT', 587)),
+            'EMAIL_ADDRESS': _get_str('EMAIL_ADDRESS', current_app.config.get('EMAIL_ADDRESS', '')),
+            'EMAIL_PASSWORD': _get_str('EMAIL_PASSWORD', current_app.config.get('EMAIL_PASSWORD', '')),
+            'SCHOOL_YEAR_START_MM_DD': _get_str('SCHOOL_YEAR_START_MM_DD', current_app.config.get('SCHOOL_YEAR_START_MM_DD', '08-15')),
+            'SCHOOL_YEAR_END_MM_DD': _get_str('SCHOOL_YEAR_END_MM_DD', current_app.config.get('SCHOOL_YEAR_END_MM_DD', '06-15')),
+            # Landing/public
+            'LANDING_PAGE_ENABLED': 'LANDING_PAGE_ENABLED' in request.form,
+            'PUBLIC_CATALOG_ENABLED': 'PUBLIC_CATALOG_ENABLED' in request.form,
+            'FEATURES_PAGE_ENABLED': 'FEATURES_PAGE_ENABLED' in request.form,
+            'LANDING_PAGE_TITLE': _get_str('LANDING_PAGE_TITLE', current_app.config.get('LANDING_PAGE_TITLE', '')),
+            'LANDING_PAGE_SUBTITLE': _get_str('LANDING_PAGE_SUBTITLE', current_app.config.get('LANDING_PAGE_SUBTITLE', '')),
+            'LANDING_PAGE_SHOW_STATS': 'LANDING_PAGE_SHOW_STATS' in request.form,
+            'LANDING_PAGE_SHOW_FEATURES': 'LANDING_PAGE_SHOW_FEATURES' in request.form,
+            'LANDING_PAGE_LOGO_PATH': _get_str('LANDING_PAGE_LOGO_PATH', current_app.config.get('LANDING_PAGE_LOGO_PATH', '')),
+            'NAVBAR_USE_LOGO': 'NAVBAR_USE_LOGO' in request.form,
+            'NAVBAR_LOGO_PATH': _get_str('NAVBAR_LOGO_PATH', current_app.config.get('NAVBAR_LOGO_PATH', '')),
+            'NAVBAR_LOGO_HEIGHT': _get_int('NAVBAR_LOGO_HEIGHT', current_app.config.get('NAVBAR_LOGO_HEIGHT', 40)),
+            'FAVICON_PATH': _get_str('FAVICON_PATH', current_app.config.get('FAVICON_PATH', 'favicon.ico')),
+            'LANDING_PAGE_FOOTER_TEXT': _get_str('LANDING_PAGE_FOOTER_TEXT', current_app.config.get('LANDING_PAGE_FOOTER_TEXT', '')),
+            # Server misc
+            'SIGNUP_CODE_EXPIRATION_MINUTES': _get_int('SIGNUP_CODE_EXPIRATION_MINUTES', current_app.config.get('SIGNUP_CODE_EXPIRATION_MINUTES', 60)),
         }
         
         # Update app.config immediately (runtime changes)
@@ -79,15 +147,66 @@ def settings():
         try:
             config_files_map = {
                 'SECURITY_RATE_LIMITING_ENABLED': 'config/config_security.py',
+                'SECURITY_RATE_LIMIT_ATTEMPTS': 'config/config_security.py',
+                'SECURITY_RATE_LIMIT_WINDOW': 'config/config_security.py',
                 'SECURITY_STRONG_PASSWORDS': 'config/config_security.py',
+                'SECURITY_PASSWORD_MIN_LENGTH': 'config/config_security.py',
+                'SECURITY_PASSWORD_REQUIRE_UPPERCASE': 'config/config_security.py',
+                'SECURITY_PASSWORD_REQUIRE_LOWERCASE': 'config/config_security.py',
+                'SECURITY_PASSWORD_REQUIRE_NUMBER': 'config/config_security.py',
                 'SECURITY_CSV_ESCAPING': 'config/config_security.py',
                 'SECURITY_INPUT_VALIDATION': 'config/config_security.py',
                 'SECURITY_VALIDATE_FILE_TYPES': 'config/config_security.py',
                 'SECURITY_SECURE_SESSIONS': 'config/config_security.py',
+                'SECURITY_SESSION_COOKIE_HTTPONLY': 'config/config_security.py',
+                'SECURITY_SESSION_COOKIE_SECURE': 'config/config_security.py',
+                'SECURITY_SESSION_COOKIE_SAMESITE': 'config/config_security.py',
                 'SECURITY_NORMALIZE_EMAILS': 'config/config_security.py',
                 'SECURITY_DEDUPLICATE_DROPDOWNS': 'config/config_security.py',
+                'SIGN_IN_ATTEMPTS_ENABLED': 'config/config_security.py',
                 'GOOGLE_SHEETS_ENABLED': 'config/config_integrations.py',
+                'GOOGLE_SHEETS_BACKUP_MODE': 'config/config_integrations.py',
+                'GOOGLE_SHEETS_BACKUP_INTERVAL': 'config/config_integrations.py',
+                'GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID': 'config/config_integrations.py',
+                'GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME': 'config/config_integrations.py',
+                'GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID': 'config/config_integrations.py',
+                'GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME': 'config/config_integrations.py',
+                'GOOGLE_SHEETS_CREDENTIALS_FILE': 'config/config_integrations.py',
                 'EMAIL_ENABLED': 'config/config_integrations.py',
+                'EMAIL_HOST': 'config/config_integrations.py',
+                'EMAIL_PORT': 'config/config_integrations.py',
+                'EMAIL_ADDRESS': 'config/config_integrations.py',
+                'EMAIL_PASSWORD': 'config/config_integrations.py',
+                'SCHOOL_YEAR_START_MM_DD': 'config/config_server.py',
+                'SCHOOL_YEAR_END_MM_DD': 'config/config_server.py',
+                'STORAGE_MANAGEMENT_ENABLED': 'config/config_integrations.py',
+                'GOOGLE_DRIVE_STORAGE_LIMIT_GB': 'config/config_integrations.py',
+                'GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT': 'config/config_integrations.py',
+                'LOCAL_STORAGE_WARNING_THRESHOLD_GB': 'config/config_integrations.py',
+                'CLOUD_STORAGE_PRIORITY_PERCENT': 'config/config_integrations.py',
+                'LOCAL_COMPRESSION_QUALITY': 'config/config_integrations.py',
+                'LOCAL_COMPRESSION_MAX_WIDTH': 'config/config_integrations.py',
+                'LOCAL_COMPRESSION_MAX_HEIGHT': 'config/config_integrations.py',
+                'PRIORITY_IMAGE_AGE_DAYS': 'config/config_integrations.py',
+                'AUTO_CLEANUP_ENABLED': 'config/config_integrations.py',
+                'AUTO_CLEANUP_THRESHOLD_PERCENT': 'config/config_integrations.py',
+                'MIN_IMAGE_RETENTION_DAYS': 'config/config_integrations.py',
+                'AUTO_REBALANCE_ENABLED': 'config/config_integrations.py',
+                'REBALANCE_CHECK_INTERVAL_HOURS': 'config/config_integrations.py',
+                'LANDING_PAGE_ENABLED': 'config/config_landing_page.py',
+                'PUBLIC_CATALOG_ENABLED': 'config/config_landing_page.py',
+                'FEATURES_PAGE_ENABLED': 'config/config_landing_page.py',
+                'LANDING_PAGE_TITLE': 'config/config_landing_page.py',
+                'LANDING_PAGE_SUBTITLE': 'config/config_landing_page.py',
+                'LANDING_PAGE_SHOW_STATS': 'config/config_landing_page.py',
+                'LANDING_PAGE_SHOW_FEATURES': 'config/config_landing_page.py',
+                'LANDING_PAGE_LOGO_PATH': 'config/config_landing_page.py',
+                'NAVBAR_USE_LOGO': 'config/config_landing_page.py',
+                'NAVBAR_LOGO_PATH': 'config/config_landing_page.py',
+                'NAVBAR_LOGO_HEIGHT': 'config/config_landing_page.py',
+                'FAVICON_PATH': 'config/config_landing_page.py',
+                'LANDING_PAGE_FOOTER_TEXT': 'config/config_landing_page.py',
+                'SIGNUP_CODE_EXPIRATION_MINUTES': 'config/config_server.py',
             }
             
             # Group settings by config file
@@ -108,8 +227,15 @@ def settings():
                         config_content = f.read()
                     
                     for setting_name, setting_value in settings.items():
-                        pattern = rf'^({setting_name}\s*=\s*)(True|False)'
-                        replacement = rf'\g<1>{setting_value}'
+                        if isinstance(setting_value, bool):
+                            pattern = rf'^({setting_name}\s*=\s*)(True|False)'
+                            replacement = rf'\g<1>{setting_value}'
+                        elif isinstance(setting_value, int):
+                            pattern = rf'^({setting_name}\s*=\s*)([0-9]+)'
+                            replacement = rf'\g<1>{setting_value}'
+                        else:
+                            pattern = rf'^({setting_name}\s*=\s*)(.*)'
+                            replacement = rf"\g<1>{repr(setting_value)}"
                         config_content = re.sub(pattern, replacement, config_content, flags=re.MULTILINE)
                     
                     with open(config_path, 'w', encoding='utf-8') as f:
@@ -188,6 +314,9 @@ def manual_checkout():
             flash(f'Instrument {uuid} is already checked out.', 'warning')
             return redirect(url_for('admin.manual_checkout'))
         
+        checkout_date = datetime.now()
+        due_date = compute_due_date_for_term(checkout_date, checkout_term, current_app.config)
+
         # Perform checkout
         success = current_app.instrument_model.update_instrument(
             uuid,
@@ -197,8 +326,8 @@ def manual_checkout():
             student_id=student_id,
             grad_year=grad_year,
             checkout_term=checkout_term,
-            condition_out=condition_out,
-            checkout_date=datetime.now().isoformat()
+            checkout_date=checkout_date.isoformat(),
+            due_date=due_date.isoformat()
         )
         
         if success:

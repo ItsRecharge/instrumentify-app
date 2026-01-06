@@ -18,14 +18,18 @@ def login():
         flash('Sign-in has been disabled. Contact your administrator.', 'error')
         return render_template('login.html', config=current_app.config, sign_in_disabled=True)
     
-    # Apply rate limiting
+    # Apply rate limiting with admin-configurable values
     if current_app.config.get('SECURITY_RATE_LIMITING_ENABLED', False):
-        @rate_limit(max_attempts=20, window_seconds=300, enabled=True)
+        attempts = int(current_app.config.get('SECURITY_RATE_LIMIT_ATTEMPTS', 5))
+        window_seconds = int(current_app.config.get('SECURITY_RATE_LIMIT_WINDOW', 300))
+
+        @rate_limit(max_attempts=attempts, window_seconds=window_seconds, enabled=True)
         def rate_limited_login():
             return _handle_login()
+
         return rate_limited_login()
-    else:
-        return _handle_login()
+
+    return _handle_login()
 
 
 def _handle_login():
@@ -54,20 +58,27 @@ def _handle_login():
         if user:
             session['user'] = user
             session['user_email'] = email
-            session.permanent = remember_me
-            
-            if remember_me:
-                current_app.permanent_session_lifetime = timedelta(days=30)
-            
+
+            # Keep users signed in for current session; extend to 30 days if requested
+            remember_days = 30 if remember_me else 0
+            lifetime = timedelta(days=remember_days) if remember_me else timedelta(hours=12)
+            session.permanent = True
+            current_app.permanent_session_lifetime = lifetime
+
             flash(f'Welcome back, {user}!', 'success')
             response = make_response(redirect(url_for('admin.dashboard')))
-            
-            if remember_me:
-                # Use secure cookies only if SECURITY_SESSION_COOKIE_SECURE is enabled
-                is_secure = current_app.config.get('SECURITY_SESSION_COOKIE_SECURE', False)
-                response.set_cookie('user', user, max_age=30*24*60*60, 
-                                   secure=is_secure, httponly=True, samesite='Lax')
-            
+
+            # Persist a friendly user cookie for session restore; align with secure settings
+            is_secure = current_app.config.get('SECURITY_SESSION_COOKIE_SECURE', False)
+            response.set_cookie(
+                'user',
+                user,
+                max_age=int(lifetime.total_seconds()),
+                secure=is_secure,
+                httponly=True,
+                samesite='Lax'
+            )
+
             return response
         else:
             flash('Invalid credentials. Please try again.', 'error')

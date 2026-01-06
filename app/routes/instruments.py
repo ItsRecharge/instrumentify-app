@@ -134,6 +134,11 @@ def instrument_history(uuid_code):
     history = current_app.checkout_history.get_by_instrument(uuid_code)
     history = list(reversed(history))
 
+    # Precompute Drive file IDs for legacy condition image links
+    if current_app.storage_manager:
+        for entry in history:
+            entry['condition_image_ids'] = current_app.storage_manager.extract_file_ids(entry.get('condition_images', ''))
+
     return render_template('instrument_history.html', instrument=instrument, history=history, config=current_app.config)
 
 
@@ -172,6 +177,14 @@ def check_in_instrument():
     if not instrument:
         return jsonify({'success': False, 'error': 'Instrument not found'})
 
+    student_email = (instrument.get('student_email') or '').strip()
+    student_name = instrument.get('student_name', '')
+    instrument_info = {
+        'brand': instrument.get('brand', 'N/A'),
+        'type': instrument.get('instrument_type', 'N/A'),
+        'uuid': instrument.get('uuid', uuid_code),
+    }
+
     student_name = current_app.instrument_model.check_in(uuid_code)
     admin_user = session.get('user', 'Unknown')
     current_app.checkout_history.add_entry(
@@ -185,6 +198,9 @@ def check_in_instrument():
         action_type='check_in',
         admin_notes=f"Checked in by {admin_user}"
     )
+
+    if student_email:
+        current_app.email_service.send_return_confirmation(student_email, student_name or 'Student', instrument_info)
 
     current_app.logger.info(f"Instrument {uuid_code} checked in by {admin_user}")
     return jsonify({'success': True})
@@ -210,6 +226,13 @@ def bulk_check_in():
     for uuid_code in uuids:
         instrument = instruments_dict.get(uuid_code)
         if instrument:
+            student_email = (instrument.get('student_email') or '').strip()
+            student_name = instrument.get('student_name', '')
+            instrument_info = {
+                'brand': instrument.get('brand', 'N/A'),
+                'type': instrument.get('instrument_type', 'N/A'),
+                'uuid': instrument.get('uuid', uuid_code),
+            }
             current_app.checkout_history.add_entry(
                 instrument_uuid=uuid_code,
                 student_name=instrument.get('student_name', 'Unknown'),
@@ -221,6 +244,9 @@ def bulk_check_in():
                 action_type='check_in',
                 admin_notes=f"Bulk check-in by {admin_user}"
             )
+
+            if student_email:
+                current_app.email_service.send_return_confirmation(student_email, student_name or 'Student', instrument_info)
 
     current_app.logger.info(f"Bulk checked in {count} instruments by {admin_user}")
     return jsonify({'success': True, 'count': count})
@@ -303,8 +329,8 @@ def _handle_add_instrument():
         return redirect(url_for('instruments.add_instrument'))
 
     if current_app.config.get('SECURITY_INPUT_VALIDATION'):
-        if not validate_uuid(uuid_code, current_app.config.get('SECURITY_UUID_PATTERN', r'^[a-zA-Z0-9-]{3,50}$')):
-            flash('UUID must be 3-50 alphanumeric characters (and hyphens).', 'error')
+        if not validate_uuid(uuid_code, current_app.config.get('SECURITY_UUID_PATTERN', r'^[a-zA-Z0-9-]{1,50}$')):
+            flash('UUID must be 1-50 alphanumeric characters (and hyphens).', 'error')
             return redirect(url_for('instruments.add_instrument'))
 
     if current_app.instrument_model.uuid_exists(uuid_code):

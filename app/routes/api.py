@@ -6,10 +6,10 @@ from pathlib import Path
 
 from flask import Blueprint, current_app, jsonify, session, request, send_file
 
-api_bp = Blueprint('api', __name__)
+api_bp = Blueprint('api', __name__, url_prefix='/api')
 
 
-@api_bp.route('/api/dashboard-stats')
+@api_bp.route('/dashboard-stats')
 def dashboard_stats():
     """Return dashboard statistics."""
     if 'user' not in session:
@@ -19,7 +19,12 @@ def dashboard_stats():
         stats = current_app.instrument_model.get_stats()
         pending_requests = 0
         if current_app.config.get('GOOGLE_SHEETS_ENABLED'):
-            requests = current_app.google_sheets.get_checkout_requests(current_app.instrument_model, include_processed=False)
+            requests = current_app.google_sheets.get_checkout_requests(
+                current_app.instrument_model,
+                include_processed=False,
+                use_cache=True,
+                cache_ttl=60,
+            )
             pending_requests = len(requests)
 
         return jsonify({**stats, 'pending_requests': pending_requests})
@@ -28,7 +33,7 @@ def dashboard_stats():
         return jsonify({'error': 'Failed to load stats'}), 500
 
 
-@api_bp.route('/api/storage-info')
+@api_bp.route('/storage-info')
 def storage_info():
     """Return storage information."""
     if 'user' not in session:
@@ -45,7 +50,7 @@ def storage_info():
         return jsonify({'error': str(e)}), 500
 
 
-@api_bp.route('/api/instrument-metrics/<uuid_code>')
+@api_bp.route('/instrument-metrics/<uuid_code>')
 def instrument_metrics(uuid_code):
     """Return activity metrics for an instrument."""
     if 'user' not in session:
@@ -88,7 +93,7 @@ def instrument_metrics(uuid_code):
         return jsonify({'error': str(e)}), 500
 
 
-@api_bp.route('/api/images/thumbnail/<path:filename>')
+@api_bp.route('/images/thumbnail/<path:filename>')
 def serve_thumbnail(filename):
     """Serve compressed thumbnail image."""
     if 'user' not in session:
@@ -108,7 +113,26 @@ def serve_thumbnail(filename):
         return jsonify({'error': 'Error serving image'}), 500
 
 
-@api_bp.route('/api/images/fullres/<file_id>')
+@api_bp.route('/images/form-thumbnail/<file_id>')
+def serve_form_thumbnail(file_id):
+    """Serve a thumbnail for a Google Form-uploaded image via Drive."""
+    if 'user' not in session:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    if not current_app.storage_manager:
+        return jsonify({'error': 'Storage service unavailable'}), 503
+
+    try:
+        thumb_path, thumb_name = current_app.storage_manager.get_form_thumbnail(file_id)
+        if not thumb_path or not os.path.exists(thumb_path):
+            return jsonify({'error': 'Image not found'}), 404
+        return send_file(thumb_path, mimetype='image/jpeg')
+    except Exception as e:
+        current_app.logger.error(f"Error serving form thumbnail {file_id}: {e}")
+        return jsonify({'error': 'Error serving image'}), 500
+
+
+@api_bp.route('/images/fullres/<file_id>')
 def serve_fullres(file_id):
     """Download and serve full-resolution image from Google Drive."""
     if 'user' not in session:
