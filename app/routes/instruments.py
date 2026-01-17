@@ -7,7 +7,7 @@ from pathlib import Path
 from flask import Blueprint, current_app, request, redirect, url_for, session, flash, render_template, jsonify
 from werkzeug.utils import secure_filename
 
-from app.utils.helpers import allowed_file, validate_mime_type, get_dropdown_values
+from app.utils.helpers import allowed_file, validate_mime_type, get_dropdown_values, clear_dropdown_cache
 from app.utils.security import escape_csv_value, sanitize_notes, validate_uuid
 
 
@@ -17,12 +17,50 @@ instruments_bp = Blueprint('instruments', __name__)
 @instruments_bp.route('/admin/instruments')
 @instruments_bp.route('/instruments')
 def list_instruments():
-    """List all instruments (admin view and backward compatible path)."""
+    """List all instruments with filtering support."""
     if 'user' not in session:
         return redirect(url_for('auth.login'))
 
+    # Get all instruments
     instruments = current_app.instrument_model.get_all()
-    return render_template('instruments.html', instruments=instruments, config=current_app.config)
+    
+    # Get dropdown values for filters
+    brands, types, conditions = get_dropdown_values(
+        current_app.instrument_model.csv_file,
+        current_app.config.get('SECURITY_DEDUPLICATE_DROPDOWNS', True)
+    )
+    
+    # Apply filters from query parameters
+    brand_filter = request.args.get('brand', '').strip()
+    type_filter = request.args.get('instrument_type', '').strip()
+    condition_filter = request.args.get('condition', '').strip()
+    status_filter = request.args.get('checked_out', '').strip()
+    uuid_filter = request.args.get('uuid', '').strip()
+    
+    # Filter instruments based on query parameters
+    if brand_filter:
+        instruments = [i for i in instruments if i.get('brand', '').lower() == brand_filter.lower()]
+    
+    if type_filter:
+        instruments = [i for i in instruments if i.get('instrument_type', '').lower() == type_filter.lower()]
+    
+    if condition_filter:
+        instruments = [i for i in instruments if i.get('condition', '').lower() == condition_filter.lower()]
+    
+    if status_filter:
+        instruments = [i for i in instruments if i.get('checked_out', '') == status_filter]
+    
+    if uuid_filter:
+        instruments = [i for i in instruments if uuid_filter.lower() in i.get('uuid', '').lower()]
+    
+    return render_template(
+        'instruments.html',
+        instruments=instruments,
+        brands=brands,
+        types=types,
+        conditions=conditions,
+        config=current_app.config
+    )
 
 
 @instruments_bp.route('/admin/add-instrument', methods=['GET', 'POST'])
@@ -57,7 +95,8 @@ def edit_instrument(uuid_code):
 
     instrument = current_app.instrument_model.get_by_uuid(uuid_code.strip())
     if not instrument:
-        flash('Instrument not found!', 'error')
+        flash(f'Instrument not found: No instrument with UUID "{uuid_code}" exists in the database. '
+              f'Please check the UUID and try again.', 'error')
         return redirect(url_for('instruments.list_instruments'))
 
     if request.method == 'POST':
@@ -84,7 +123,13 @@ def delete_instrument(uuid_code):
         if deleted.get('images'):
             for image_file in deleted['images'].split(';'):
                 if image_file.strip():
-                    file_path = os.path.join(current_app.config['UPLOAD_FOLDER'], image_file.strip())
+                    # Security: Validate filename to prevent path traversal
+                    clean_filename = os.path.basename(image_file.strip())
+                    if not clean_filename or '..' in clean_filename or clean_filename.startswith('/'):
+                        current_app.logger.warning(f"Skipping suspicious filename: {image_file}")
+                        continue
+                    
+                    file_path = os.path.join(current_app.config['UPLOAD_FOLDER'], clean_filename)
                     try:
                         if os.path.exists(file_path):
                             os.remove(file_path)
@@ -96,7 +141,8 @@ def delete_instrument(uuid_code):
         if current_app.config.get('GOOGLE_SHEETS_ENABLED') and current_app.config.get('GOOGLE_SHEETS_BACKUP_MODE') == 'on_edit':
             current_app.google_sheets.push_instruments()
     else:
-        flash('Instrument not found!', 'error')
+        flash(f'Instrument deletion failed: No instrument with UUID "{uuid_code}" was found. '
+              f'It may have already been deleted.', 'error')
 
     return redirect(url_for('instruments.list_instruments'))
 
@@ -109,14 +155,14 @@ def save_notes(uuid_code):
         return {'error': 'Unauthorized'}, 403
 
     data = request.get_json()
-    new_notes = sanitize_notes(data.get('notes', ''), current_app.config.get('SECURITY_NOTES_MAX_LENGTH', 500))
+    new_notes = sanitize_notes(data.get('notes', ''), current_app.config.get('SECURITY_NOTES_MAX_LENGTH', 1000))
     new_notes = escape_csv_value(new_notes, current_app.config.get('SECURITY_CSV_ESCAPING', True))
 
     if current_app.instrument_model.update(uuid_code, {'notes': new_notes}):
         if current_app.config.get('GOOGLE_SHEETS_ENABLED') and current_app.config.get('GOOGLE_SHEETS_BACKUP_MODE') == 'on_edit':
             current_app.google_sheets.push_instruments()
         return {'success': True}
-    return {'error': 'Instrument not found'}, 404
+    return {'error': f'Failed to save notes: Instrument with UUID "{uuid_code}" not found'}, 404
 
 
 @instruments_bp.route('/admin/instrument-history/<uuid_code>')
@@ -128,7 +174,8 @@ def instrument_history(uuid_code):
 
     instrument = current_app.instrument_model.get_by_uuid(uuid_code)
     if not instrument:
-        flash('Instrument not found.', 'error')
+        flash(f'Instrument history unavailable: No instrument with UUID "{uuid_code}" exists. '
+              f'Please verify the UUID is correct.', 'error')
         return redirect(url_for('instruments.list_instruments'))
 
     history = current_app.checkout_history.get_by_instrument(uuid_code)
@@ -177,22 +224,27 @@ def check_in_instrument():
     if not instrument:
         return jsonify({'success': False, 'error': 'Instrument not found'})
 
+    # IMPORTANT: Save student info BEFORE check_in() clears it
     student_email = (instrument.get('student_email') or '').strip()
-    student_name = instrument.get('student_name', '')
+    student_name = instrument.get('student_name', '') or 'Unknown'
+    student_id = instrument.get('student_id', '')
+    grad_year = instrument.get('grad_year', '')
     instrument_info = {
         'brand': instrument.get('brand', 'N/A'),
         'type': instrument.get('instrument_type', 'N/A'),
         'uuid': instrument.get('uuid', uuid_code),
     }
 
-    student_name = current_app.instrument_model.check_in(uuid_code)
+    # Now perform check-in (this clears student fields)
+    current_app.instrument_model.check_in(uuid_code)
+    
     admin_user = session.get('user', 'Unknown')
     current_app.checkout_history.add_entry(
         instrument_uuid=uuid_code,
-        student_name=student_name or 'Unknown',
-        student_email='',
-        student_id=instrument.get('student_id', ''),
-        grad_year=instrument.get('grad_year', ''),
+        student_name=student_name,
+        student_email=student_email,
+        student_id=student_id,
+        grad_year=grad_year,
         checkout_term='',
         condition_images='',
         action_type='check_in',
@@ -200,7 +252,7 @@ def check_in_instrument():
     )
 
     if student_email:
-        current_app.email_service.send_return_confirmation(student_email, student_name or 'Student', instrument_info)
+        current_app.email_service.send_return_confirmation(student_email, student_name, instrument_info)
 
     current_app.logger.info(f"Instrument {uuid_code} checked in by {admin_user}")
     return jsonify({'success': True})
@@ -217,17 +269,19 @@ def bulk_check_in():
     if not uuids:
         return jsonify({'success': False, 'error': 'No UUIDs provided'})
 
+    # IMPORTANT: Save all instrument data BEFORE bulk_check_in clears it
     instruments = current_app.instrument_model.get_all()
-    instruments_dict = {i['uuid']: i for i in instruments}
-
+    instruments_dict = {i['uuid']: dict(i) for i in instruments}  # Make copies of the data
+    
+    # Now perform bulk check-in (this clears student fields)
     count = current_app.instrument_model.bulk_check_in(uuids)
 
     admin_user = session.get('user', 'Unknown')
     for uuid_code in uuids:
         instrument = instruments_dict.get(uuid_code)
-        if instrument:
+        if instrument and instrument.get('checked_out') == 'Yes':  # Only log if it was actually checked out
             student_email = (instrument.get('student_email') or '').strip()
-            student_name = instrument.get('student_name', '')
+            student_name = instrument.get('student_name', '') or 'Unknown'
             instrument_info = {
                 'brand': instrument.get('brand', 'N/A'),
                 'type': instrument.get('instrument_type', 'N/A'),
@@ -235,8 +289,8 @@ def bulk_check_in():
             }
             current_app.checkout_history.add_entry(
                 instrument_uuid=uuid_code,
-                student_name=instrument.get('student_name', 'Unknown'),
-                student_email='',
+                student_name=student_name,
+                student_email=student_email,
                 student_id=instrument.get('student_id', ''),
                 grad_year=instrument.get('grad_year', ''),
                 checkout_term='',
@@ -246,7 +300,7 @@ def bulk_check_in():
             )
 
             if student_email:
-                current_app.email_service.send_return_confirmation(student_email, student_name or 'Student', instrument_info)
+                current_app.email_service.send_return_confirmation(student_email, student_name, instrument_info)
 
     current_app.logger.info(f"Bulk checked in {count} instruments by {admin_user}")
     return jsonify({'success': True, 'count': count})
@@ -265,7 +319,9 @@ def backup_instruments():
     if current_app.google_sheets.push_instruments():
         flash('✓ Instruments backed up to Google Sheets!', 'success')
     else:
-        flash('✗ Failed to backup to Google Sheets. Check logs.', 'error')
+        flash('✗ Failed to backup to Google Sheets. '
+              'Possible issues: Check credentials file path, spreadsheet ID, worksheet name, '
+              'and internet connection. See application logs for details.', 'error')
 
     return redirect(url_for('instruments.list_instruments'))
 
@@ -283,7 +339,9 @@ def restore_instruments():
     if current_app.google_sheets.pull_instruments():
         flash('✓ Instruments restored from Google Sheets!', 'success')
     else:
-        flash('✗ Failed to restore from Google Sheets. Check logs.', 'error')
+        flash('✗ Failed to restore from Google Sheets. '
+              'Possible issues: Check credentials, spreadsheet access permissions, '
+              'worksheet name, and data format. See logs for details.', 'error')
 
     return redirect(url_for('instruments.list_instruments'))
 
@@ -311,7 +369,54 @@ def _handle_add_instrument():
     student_name = form.get('student_name', '').strip() if checked_out else ''
     grad_year = form.get('grad_year', '').strip() if checked_out else ''
     student_id = form.get('student_id', '').strip() if checked_out else ''
-    notes = sanitize_notes(form.get('notes', ''), current_app.config.get('SECURITY_NOTES_MAX_LENGTH', 500))
+    
+    # Get notes and check if truncation occurred
+    raw_notes = form.get('notes', '')
+    max_notes_len = current_app.config.get('SECURITY_NOTES_MAX_LENGTH', 1000)
+    notes = sanitize_notes(raw_notes, max_notes_len)
+    
+    if len(raw_notes) > max_notes_len:
+        flash(f'Note: Your notes were truncated from {len(raw_notes)} to {max_notes_len} characters (maximum allowed). '
+              f'Please shorten your notes to avoid data loss.', 'warning')
+
+    # Validate field lengths before processing
+    field_limits = {
+        'brand': 100,
+        'instrument_type': 100,
+        'serial_number': 100,
+        'condition': 50,
+        'location': 200,
+        'student_name': 100,
+        'student_id': 50,
+        'grad_year': 10,
+    }
+    
+    fields_to_check = {
+        'brand': brand,
+        'instrument_type': instrument_type,
+        'serial_number': serial_number,
+        'condition': condition,
+    }
+    
+    if not checked_out and location:
+        fields_to_check['location'] = location
+    
+    if checked_out:
+        if student_name:
+            fields_to_check['student_name'] = student_name
+        if student_id:
+            fields_to_check['student_id'] = student_id
+        if grad_year:
+            fields_to_check['grad_year'] = grad_year
+    
+    for field_name, field_value in fields_to_check.items():
+        max_len = field_limits.get(field_name, 100)
+        if len(field_value) > max_len:
+            display_name = field_name.replace("_", " ").title()
+            flash(f'{display_name} exceeds maximum length: '
+                  f'{len(field_value)} characters entered, but maximum allowed is {max_len}. '
+                  f'Please shorten your input by {len(field_value) - max_len} character(s).', 'error')
+            return redirect(url_for('instruments.add_instrument'))
 
     csv_escape = current_app.config.get('SECURITY_CSV_ESCAPING', True)
     brand = escape_csv_value(brand, csv_escape)
@@ -325,56 +430,88 @@ def _handle_add_instrument():
     notes = escape_csv_value(notes, csv_escape)
 
     if not all([brand, instrument_type, serial_number, uuid_code, condition]):
-        flash('Brand, instrument type, serial number, UUID, and condition are required!', 'error')
+        missing = []
+        if not brand: missing.append('Brand')
+        if not instrument_type: missing.append('Instrument Type')
+        if not serial_number: missing.append('Serial Number')
+        if not uuid_code: missing.append('UUID')
+        if not condition: missing.append('Condition')
+        missing_str = ', '.join(missing)
+        flash(f'Required fields missing: {missing_str}. '
+              f'Please fill in all required fields before submitting.', 'error')
         return redirect(url_for('instruments.add_instrument'))
 
     if current_app.config.get('SECURITY_INPUT_VALIDATION'):
-        if not validate_uuid(uuid_code, current_app.config.get('SECURITY_UUID_PATTERN', r'^[a-zA-Z0-9-]{1,50}$')):
-            flash('UUID must be 1-50 alphanumeric characters (and hyphens).', 'error')
+        uuid_pattern = current_app.config.get('SECURITY_UUID_PATTERN', r'^[a-zA-Z0-9\-_./:# +&]{1,100}$')
+        if not validate_uuid(uuid_code, uuid_pattern):
+            # Extract max length from pattern if possible
+            import re
+            match = re.search(r'\{1,(\d+)\}', uuid_pattern)
+            max_len = match.group(1) if match else '100'
+            flash(f'UUID validation failed: "{uuid_code}" is invalid. '
+                  f'UUIDs must be 1-{max_len} characters and can contain: letters (A-Z, a-z), numbers (0-9), '
+                  f'hyphens (-), underscores (_), dots (.), slashes (/), colons (:), hash (#), plus (+), '
+                  f'ampersand (&), and spaces. Your UUID has {len(uuid_code)} characters.', 'error')
             return redirect(url_for('instruments.add_instrument'))
 
     if current_app.instrument_model.uuid_exists(uuid_code):
-        flash(f'UUID {uuid_code} is already in use!', 'error')
+        existing = current_app.instrument_model.get_by_uuid(uuid_code)
+        existing_desc = f"{existing.get('brand', 'Unknown')} {existing.get('instrument_type', 'Unknown')}" if existing else 'another instrument'
+        flash(f'UUID already exists: "{uuid_code}" is already assigned to {existing_desc}. '
+              f'Each instrument must have a unique UUID. Please use a different UUID or barcode.', 'error')
         return redirect(url_for('instruments.add_instrument'))
 
+    # More flexible validation - only student_name required for checkout
     if checked_out:
-        if not all([student_name, grad_year, student_id]):
-            flash('Student name, graduation year, and student ID are required when checking out!', 'error')
+        if not student_name:
+            flash('Student name is required when checking out!', 'error')
             return redirect(url_for('instruments.add_instrument'))
-    else:
-        if not location:
-            flash('Location is required when the instrument is not checked out.', 'error')
-            return redirect(url_for('instruments.add_instrument'))
+    # Location is optional - instruments can be in-transit or temporarily unlisted
 
     uploaded_files = request.files.getlist('images')
-    if not uploaded_files or not any(f.filename for f in uploaded_files):
-        flash('You must upload at least one image!', 'error')
-        return redirect(url_for('instruments.add_instrument'))
-
     allowed_exts = current_app.config.get('ALLOWED_EXTENSIONS', {'png', 'jpg', 'jpeg', 'gif'})
     image_filenames = []
-    for file in uploaded_files:
-        if file and file.filename:
-            if not allowed_file(file.filename, allowed_exts):
-                flash(f'Invalid file type: {file.filename}', 'error')
-                return redirect(url_for('instruments.add_instrument'))
+    
+    # Images are now optional to support bulk entry and edge cases
+    has_files = uploaded_files and any(f.filename for f in uploaded_files)
+    
+    # Images are now optional to support bulk entry and edge cases
+    has_files = uploaded_files and any(f.filename for f in uploaded_files)
+    
+    if has_files:
+        for file in uploaded_files:
+            if file and file.filename:
+                if not allowed_file(file.filename, allowed_exts):
+                    allowed_types = ', '.join(sorted(allowed_exts)).upper()
+                    file_ext = file.filename.rsplit('.', 1)[-1].upper() if '.' in file.filename else 'none'
+                    flash(f'File type not allowed: "{file.filename}" has extension .{file_ext}. '
+                          f'Allowed image types: {allowed_types}. '
+                          f'Please convert your file to one of these formats.', 'error')
+                    return redirect(url_for('instruments.add_instrument'))
 
-            if not validate_mime_type(file, current_app.config.get('SECURITY_VALIDATE_FILE_TYPES', True)):
-                flash(f'File {file.filename} is not a valid image.', 'error')
-                return redirect(url_for('instruments.add_instrument'))
+                if not validate_mime_type(file, current_app.config.get('SECURITY_VALIDATE_FILE_TYPES', True)):
+                    flash(f'File validation failed: "{file.filename}" is not a valid image file. '
+                          f'The file content does not match an image format. Please upload a valid image.', 'error')
+                    return redirect(url_for('instruments.add_instrument'))
 
-            unique_filename = f"{uuid.uuid4()}_{secure_filename(file.filename)}"
-            file_path = os.path.join(current_app.config['UPLOAD_FOLDER'], unique_filename)
-            try:
-                file.save(file_path)
-                image_filenames.append(unique_filename)
-            except Exception as e:
-                flash(f'Failed to save image: {e}', 'error')
-                return redirect(url_for('instruments.add_instrument'))
-
-    if not image_filenames:
-        flash('No valid images were uploaded.', 'error')
-        return redirect(url_for('instruments.add_instrument'))
+                unique_filename = f"{uuid.uuid4()}_{secure_filename(file.filename)}"
+                file_path = os.path.join(current_app.config['UPLOAD_FOLDER'], unique_filename)
+                try:
+                    file.save(file_path)
+                    
+                    # Check file size after saving
+                    file_size_mb = os.path.getsize(file_path) / (1024 * 1024)
+                    max_size = current_app.config.get('SECURITY_MAX_UPLOAD_SIZE_MB', 15)
+                    if file_size_mb > max_size:
+                        os.remove(file_path)  # Delete oversized file
+                        flash(f'File too large: "{file.filename}" is {file_size_mb:.1f}MB. '
+                              f'Maximum allowed size: {max_size}MB. Please compress or resize your image.', 'error')
+                        return redirect(url_for('instruments.add_instrument'))
+                    
+                    image_filenames.append(unique_filename)
+                except Exception as e:
+                    flash(f'Failed to save image "{file.filename}": {str(e)}', 'error')
+                    return redirect(url_for('instruments.add_instrument'))
 
     current_app.instrument_model.add({
         'brand': brand,
@@ -390,6 +527,9 @@ def _handle_add_instrument():
         'notes': notes,
         'images': ';'.join(image_filenames),
     })
+
+    # Clear dropdown cache since we added new values
+    clear_dropdown_cache()
 
     flash('Instrument added successfully!', 'success')
 
@@ -413,10 +553,14 @@ def _handle_edit_instrument(uuid_code):
         'student_name': escape_csv_value(request.form.get('student_name', '').strip(), csv_escape),
         'grad_year': escape_csv_value(request.form.get('grad_year', '').strip(), csv_escape),
         'student_id': escape_csv_value(request.form.get('student_id', '').strip(), csv_escape),
-        'notes': escape_csv_value(sanitize_notes(request.form.get('notes', ''), 500), csv_escape),
+        'notes': escape_csv_value(sanitize_notes(request.form.get('notes', ''), 1000), csv_escape),
     }
 
     current_app.instrument_model.update(uuid_code, updates)
+    
+    # Clear dropdown cache since values may have changed
+    clear_dropdown_cache()
+    
     flash('Instrument updated successfully!', 'success')
 
     if current_app.config.get('GOOGLE_SHEETS_ENABLED') and current_app.config.get('GOOGLE_SHEETS_BACKUP_MODE') == 'on_edit':

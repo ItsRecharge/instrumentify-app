@@ -144,16 +144,20 @@ class SignupCodeManager:
     
     def validate(self, code):
         """
-        Validate signup code.
+        Validate signup code (case-insensitive).
         
         Returns:
             Tuple of (is_valid: bool, message: str)
         """
+        # Normalize code to uppercase for case-insensitive comparison
+        code = code.strip().upper() if code else ''
+        
         try:
             with open(self.csv_file, 'r', encoding='utf-8') as f:
                 reader = csv.DictReader(f)
                 for row in reader:
-                    if row.get('code') == code:
+                    stored_code = (row.get('code') or '').strip().upper()
+                    if stored_code == code:
                         if row.get('used', 'No').lower() == 'yes':
                             return False, "Code already used"
                         
@@ -166,19 +170,22 @@ class SignupCodeManager:
                         
                         return True, "Valid"
                 
-                return False, "Code not found"
+                return False, "Code not found (codes are not case-sensitive)"
         except FileNotFoundError:
             return False, "No codes generated yet"
     
     def mark_used(self, code):
-        """Mark signup code as used."""
+        """Mark signup code as used (case-insensitive)."""
+        code = code.strip().upper() if code else ''
+        
         try:
             rows = []
             with open(self.csv_file, 'r', encoding='utf-8') as f:
                 reader = csv.DictReader(f)
                 fieldnames = reader.fieldnames
                 for row in reader:
-                    if row.get('code') == code:
+                    stored_code = (row.get('code') or '').strip().upper()
+                    if stored_code == code:
                         row['used'] = 'Yes'
                     rows.append(row)
             
@@ -245,14 +252,43 @@ class CheckoutRequestTracker:
         return statuses
     
     def save_status(self, row_number, status, comment=''):
-        """Save checkout request status."""
-        with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-            writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-            if f.tell() == 0:
-                writer.writeheader()
-            writer.writerow({
-                'row_number': row_number,
-                'status': status,
-                'comment': comment,
-                'processed_at': datetime.now().isoformat(),
-            })
+        """Save checkout request status. Updates existing entry or creates new one."""
+        # First check if this row_number already has a status
+        existing_statuses = self.get_all_statuses()
+        
+        if row_number in existing_statuses:
+            # Update existing entry by rewriting the file
+            rows = []
+            try:
+                with open(self.csv_file, 'r', encoding='utf-8') as f:
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        try:
+                            row_num = int(row.get('row_number', '').strip())
+                            if row_num == row_number:
+                                # Update this row
+                                row['status'] = status
+                                row['comment'] = comment
+                                row['processed_at'] = datetime.now().isoformat()
+                            rows.append(row)
+                        except (TypeError, ValueError):
+                            rows.append(row)
+                
+                with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
+                    writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                    writer.writeheader()
+                    writer.writerows(rows)
+            except Exception as e:
+                print(f"Error updating status: {e}")
+        else:
+            # Append new entry
+            with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
+                writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                if f.tell() == 0:
+                    writer.writeheader()
+                writer.writerow({
+                    'row_number': row_number,
+                    'status': status,
+                    'comment': comment,
+                    'processed_at': datetime.now().isoformat(),
+                })

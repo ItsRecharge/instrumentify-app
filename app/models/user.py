@@ -4,6 +4,7 @@ import os
 import csv
 import bcrypt
 from app.utils.security import normalize_email, escape_csv_value
+from app.utils.cache import SimpleCache
 
 
 class UserModel:
@@ -14,6 +15,7 @@ class UserModel:
         self.admin_email = admin_email
         self.admin_password = admin_password
         self.config = config
+        self._cache = SimpleCache()
         self._ensure_file_exists()
     
     def _ensure_file_exists(self):
@@ -24,9 +26,16 @@ class UserModel:
                 writer.writeheader()
     
     def exists(self, email):
-        """Check if user exists by email."""
+        """Check if user exists by email (cached)."""
         email = normalize_email(email, self.config.get('SECURITY_NORMALIZE_EMAILS', True))
         
+        # Check cache first
+        cache_key = f'user_exists:{email}'
+        cached = self._cache.get(cache_key)
+        if cached is not None:
+            return cached
+        
+        result = False
         try:
             with open(self.csv_file, 'r', encoding='utf-8') as f:
                 reader = csv.DictReader(f)
@@ -38,11 +47,14 @@ class UserModel:
                         self.config.get('SECURITY_NORMALIZE_EMAILS', True)
                     )
                     if row_email == email:
-                        return True
+                        result = True
+                        break
         except FileNotFoundError:
             pass
         
-        return False
+        # Cache result for 5 minutes
+        self._cache.set(cache_key, result, ttl=300)
+        return result
     
     def exists_by_name(self, full_name):
         """Check if user exists by full name."""
@@ -84,6 +96,9 @@ class UserModel:
                 'email': email,
                 'password': hashed_password.decode('utf-8')
             })
+        
+        # Invalidate cache after adding user
+        self._cache.clear()
     
     def authenticate(self, email, password):
         """
@@ -170,16 +185,20 @@ class UserModel:
         return False
     
     def get_all_emails(self):
-        """Get all user emails (for admin notifications)."""
-        emails = [self.admin_email]
+        """Get all user emails (for admin notifications), normalized and deduplicated."""
+        normalize = self.config.get('SECURITY_NORMALIZE_EMAILS', True)
+        admin_email = normalize_email(self.admin_email, normalize)
+        emails = [admin_email]
+        seen = {admin_email.lower()}  # Track lowercase versions for deduplication
         
         try:
             with open(self.csv_file, 'r', encoding='utf-8') as f:
                 reader = csv.DictReader(f)
                 for row in reader:
-                    email = row.get('email', '').strip()
-                    if email and email not in emails:
+                    email = normalize_email(row.get('email', '').strip(), normalize)
+                    if email and email.lower() not in seen:
                         emails.append(email)
+                        seen.add(email.lower())
         except FileNotFoundError:
             pass
         

@@ -30,7 +30,15 @@ def remind_current_holder(row_number):
     student_email = instrument.get('student_email', '').strip()
     student_name = instrument.get('student_name', 'Student')
     if not student_email:
-        return jsonify({'success': False, 'error': 'No email on file for current holder'}), 400
+        # Provide helpful info instead of just failing
+        return jsonify({
+            'success': False, 
+            'error': 'No email on file for current holder',
+            'student_name': student_name,
+            'student_id': instrument.get('student_id', ''),
+            'message': f'Please contact {student_name} directly to request instrument return. '
+                       f'Consider adding their email to the instrument record for future reminders.'
+        }), 400
 
     due_date = instrument.get('due_date') or ''
     instrument_info = {
@@ -116,7 +124,8 @@ def _tracker():
 def _handle_approve_checkout(row_number):
     req = current_app.google_sheets.get_single_request(row_number)
     if not req:
-        flash('Checkout request not found.', 'error')
+        flash(f'Checkout request not found: Request #{row_number} does not exist or has been removed. '
+              f'The request may have already been processed.', 'error')
         return redirect(url_for('checkout.checkout_requests'))
 
     if req.get('status') != 'pending':
@@ -128,7 +137,9 @@ def _handle_approve_checkout(row_number):
     instrument = current_app.instrument_model.get_by_uuid(uuid_code)
 
     if not instrument:
-        flash(f'Instrument with UUID {uuid_code} not found.', 'error')
+        flash(f'Checkout failed: Instrument with UUID "{uuid_code}" not found in inventory. '
+              f'The instrument may have been deleted or the UUID in the form is incorrect. '
+              f'Request has been denied.', 'error')
         _tracker().save_status(row_number, 'denied', 'Instrument not found')
 
         if req.get('student_email'):
@@ -244,7 +255,8 @@ def _handle_approve_checkout(row_number):
 def _handle_deny_checkout(row_number):
     req = current_app.google_sheets.get_single_request(row_number)
     if not req:
-        flash('Checkout request not found.', 'error')
+        flash(f'Cannot deny request: Checkout request #{row_number} not found. '
+              f'It may have already been processed or removed.', 'error')
         return redirect(url_for('checkout.checkout_requests'))
 
     if req.get('status') != 'pending':

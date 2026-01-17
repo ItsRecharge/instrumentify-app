@@ -347,10 +347,14 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function checkInInstrument(uuid) {
+        // Get CSRF token from meta tag or generate one
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+        
         fetch('/admin/check-in-instrument', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken
             },
             body: JSON.stringify({ uuid: uuid })
         })
@@ -370,10 +374,14 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function bulkCheckIn(uuids) {
+        // Get CSRF token from meta tag or generate one
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+        
         fetch('/admin/bulk-check-in', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken
             },
             body: JSON.stringify({ uuids: uuids })
         })

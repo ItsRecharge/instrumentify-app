@@ -38,13 +38,15 @@
             <!-- Serial Number -->
             <div class="form-group">
                 <label for="serial_number">Serial Number</label>
-                <input type="text" class="form-control" id="serial_number" name="serial_number" required>
+                <input type="text" class="form-control" id="serial_number" name="serial_number" required maxlength="100">
+                <small class="form-text text-muted">Maximum 100 characters</small>
             </div>
 
             <!-- UUID (from barcode, scanned or typed) -->
             <div class="form-group">
                 <label for="uuid">UUID (from barcode, scanned or typed)</label>
-                <input type="text" class="form-control" id="uuid" name="uuid" required placeholder="Scan or type the UUID here">
+                <input type="text" class="form-control" id="uuid" name="uuid" required placeholder="Scan or type the UUID here" maxlength="100">
+                <small class="form-text text-muted">Maximum 100 characters. Allowed: letters, numbers, hyphens, underscores, dots, slashes, colons</small>
             </div>
 
             <!-- Condition -->
@@ -62,8 +64,9 @@
 
             <!-- Images -->
             <div class="form-group">
-                <label for="images">Upload Images</label>
-                <input type="file" class="form-control" id="images" name="images" multiple accept="image/*" required>
+                <label for="images">Upload Images <span class="text-muted">(Optional)</span></label>
+                <input type="file" class="form-control" id="images" name="images" multiple accept="image/*">
+                <small class="form-text text-muted">You can add images later if needed. Max 15MB per image. Supported: PNG, JPG, JPEG, GIF</small>
             </div>
 
             <!-- Checked Out -->
@@ -74,8 +77,8 @@
 
             <!-- Location (if not checked out) -->
             <div class="form-group" id="location_group" style="display: none;">
-                <label for="location">Location</label>
-                <input type="text" class="form-control" id="location" name="location">
+                <label for="location">Location <span class="text-muted">(Optional)</span></label>
+                <input type="text" class="form-control" id="location" name="location" placeholder="Storage location if known">
             </div>
 
             <!-- Student Details (if checked out) -->
@@ -85,19 +88,20 @@
                     <input type="text" class="form-control" id="student_name" name="student_name">
                 </div>
                 <div class="form-group">
-                    <label for="grad_year">Year of Graduation</label>
-                    <input type="text" class="form-control" id="grad_year" name="grad_year">
+                    <label for="grad_year">Year of Graduation <span class="text-muted">(Optional)</span></label>
+                    <input type="text" class="form-control" id="grad_year" name="grad_year" placeholder="e.g., 2026">
                 </div>
                 <div class="form-group">
-                    <label for="student_id">Student ID</label>
-                    <input type="text" class="form-control" id="student_id" name="student_id">
+                    <label for="student_id">Student ID <span class="text-muted">(Optional)</span></label>
+                    <input type="text" class="form-control" id="student_id" name="student_id" placeholder="Student identifier">
                 </div>
             </div>
 
             <!-- Miscellaneous Notes -->
             <div class="form-group">
                 <label for="notes">Miscellaneous Notes</label>
-                <textarea class="form-control" id="notes" name="notes"></textarea>
+                <textarea class="form-control" id="notes" name="notes" rows="3" maxlength="1000"></textarea>
+                <small class="form-text text-muted"><span id="notes-count">0</span>/1000 characters</small>
             </div>
 
             <div class="d-flex justify-content-between">
@@ -116,6 +120,20 @@
     window.onload = function() {
         document.getElementById('uuid').focus();
         toggleCheckedOut(); // initialize checked-out dependent fields on load
+        
+        // Character counter for notes
+        const notesField = document.getElementById('notes');
+        const notesCount = document.getElementById('notes-count');
+        if (notesField && notesCount) {
+            notesField.addEventListener('input', function() {
+                notesCount.textContent = this.value.length;
+                if (this.value.length > 900) {
+                    notesCount.style.color = '#d9534f'; // Red warning
+                } else {
+                    notesCount.style.color = '#666';
+                }
+            });
+        }
     };
 
     function toggleNewField(field) {
@@ -134,10 +152,11 @@
         var isCheckedOut = document.getElementById('checked_out').checked;
         document.getElementById('student_details').style.display = isCheckedOut ? 'block' : 'none';
         document.getElementById('location_group').style.display = isCheckedOut ? 'none' : 'block';
-        document.getElementById('location').required = !isCheckedOut;
+        // More flexible: location optional, only student_name required for checkout
+        document.getElementById('location').required = false;
         document.getElementById('student_name').required = isCheckedOut;
-        document.getElementById('grad_year').required = isCheckedOut;
-        document.getElementById('student_id').required = isCheckedOut;
+        document.getElementById('grad_year').required = false;
+        document.getElementById('student_id').required = false;
     }
 </script>
 {% endblock %}

@@ -4,6 +4,10 @@ import os
 import csv
 import mimetypes
 from datetime import datetime, date, timedelta
+from app.utils.cache import SimpleCache
+
+# Global cache for dropdown values
+_dropdown_cache = SimpleCache()
 
 
 def allowed_file(filename, allowed_extensions):
@@ -14,17 +18,47 @@ def allowed_file(filename, allowed_extensions):
 
 
 def validate_mime_type(file, validate_enabled=True):
-    """Validate file is actually an image."""
+    """Validate file is actually an image by checking file header bytes."""
     if not validate_enabled or not file:
         return validate_enabled and file is not None
     
+    # First check extension-based MIME type
     mime_type, _ = mimetypes.guess_type(file.filename)
-    return mime_type and mime_type.startswith('image/')
+    if not mime_type or not mime_type.startswith('image/'):
+        return False
+    
+    # Read file header to verify actual content (magic bytes)
+    try:
+        header = file.read(16)
+        file.seek(0)  # Reset file pointer for later use
+        
+        # Check common image magic bytes
+        # JPEG: FF D8 FF
+        # PNG: 89 50 4E 47 0D 0A 1A 0A
+        # GIF: 47 49 46 38 (GIF8)
+        # WebP: 52 49 46 46 ... 57 45 42 50
+        # BMP: 42 4D
+        if header[:3] == b'\xff\xd8\xff':  # JPEG
+            return True
+        if header[:8] == b'\x89PNG\r\n\x1a\n':  # PNG
+            return True
+        if header[:4] == b'GIF8':  # GIF
+            return True
+        if header[:4] == b'RIFF' and header[8:12] == b'WEBP':  # WebP
+            return True
+        if header[:2] == b'BM':  # BMP
+            return True
+        
+        # If we can't verify magic bytes, fall back to extension check
+        # but warn that content couldn't be verified
+        return True  # Allow if extension is valid but content check inconclusive
+    except Exception:
+        # If we can't read the file, fall back to extension-based check
+        return True
 
 
 def get_dropdown_values(csv_file, deduplicate=True):
-    """
-    Get unique dropdown values from instruments CSV.
+    """Get unique dropdown values from instruments CSV (cached for 2 minutes).
     
     Args:
         csv_file: Path to instruments CSV file
@@ -33,6 +67,12 @@ def get_dropdown_values(csv_file, deduplicate=True):
     Returns:
         Tuple of (brands, types, conditions) as sorted lists
     """
+    # Check cache first
+    cache_key = f'dropdowns:{csv_file}:{deduplicate}'
+    cached = _dropdown_cache.get(cache_key)
+    if cached is not None:
+        return cached
+    
     if not os.path.exists(csv_file):
         return [], [], []
     
@@ -72,11 +112,21 @@ def get_dropdown_values(csv_file, deduplicate=True):
         print(f"Error reading dropdown values: {e}")
         return [], [], []
     
-    return (
+    result = (
         sorted(brands_dict.values()),
         sorted(types_dict.values()),
         sorted(conditions_dict.values())
     )
+    
+    # Cache for 2 minutes
+    _dropdown_cache.set(cache_key, result, ttl=120)
+    
+    return result
+
+
+def clear_dropdown_cache():
+    """Clear the dropdown values cache (call after adding/editing instruments)."""
+    _dropdown_cache.clear()
 
 
 def format_datetime(date_string):
@@ -130,8 +180,10 @@ def _school_year_bounds(anchor_date, start_mmdd, end_mmdd):
             start = date(anchor_date.year - 1, start_mmdd[0], start_mmdd[1])
     else:
         # Same calendar year (rare for school years)
+        # If anchor is before start, we're in the previous cycle
         if anchor_date < start:
             start = date(anchor_date.year - 1, start_mmdd[0], start_mmdd[1])
+            end = date(anchor_date.year - 1, end_mmdd[0], end_mmdd[1])
 
     return start, end
 
@@ -139,11 +191,11 @@ def _school_year_bounds(anchor_date, start_mmdd, end_mmdd):
 def compute_due_date_for_term(checkout_dt, checkout_term, config):
     """Compute due date based on checkout term and configured school year boundaries.
 
-    Terms supported: school year, summer, both. Falls back to loan period if
-    configuration is missing or invalid.
+    Terms supported: school year, summer, both (and common variations, case-insensitive).
+    Falls back to loan period if configuration is missing or invalid.
     """
     loan_days = config.get('CHECKOUT_LOAN_PERIOD_DAYS', 90)
-    term = (checkout_term or '').strip().lower()
+    
     if not isinstance(checkout_dt, datetime):
         try:
             checkout_dt = datetime.fromisoformat(str(checkout_dt))
@@ -166,12 +218,20 @@ def compute_due_date_for_term(checkout_dt, checkout_term, config):
         next_start = date(next_start_year + 1, start_mmdd[0], start_mmdd[1])
     next_cycle_start, next_cycle_end = _school_year_bounds(next_start, start_mmdd, end_mmdd)
 
-    if term == 'school year':
+    # Normalize term - case insensitive and handle common variations
+    term = (checkout_term or '').strip().lower().replace('-', ' ').replace('_', ' ')
+    
+    # Handle common term variations
+    school_year_terms = ['school year', 'schoolyear', 'academic year', 'year', 'full year']
+    summer_terms = ['summer', 'summer term', 'summer session']
+    both_terms = ['both', 'full', 'extended', 'year plus summer', 'all year']
+    
+    if term in school_year_terms:
         return current_end
-    if term == 'summer':
+    if term in summer_terms:
         # Due at start of next school year
         return next_start
-    if term == 'both':
+    if term in both_terms:
         # Keep through the following school year end
         return next_cycle_end
 

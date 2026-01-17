@@ -145,13 +145,13 @@
             </div>
             <div class="modal-body">
                 <p><strong>⚠️ WARNING:</strong> This will <u>replace all current instrument data</u> with the version from Google Sheets. This cannot be undone.</p>
-                <p>Please confirm after <span id="countdown" class="badge badge-warning">10</span> seconds...</p>
+                <p>Are you sure you want to proceed?</p>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
                 <form method="POST" action="{{ url_for('instruments.restore_instruments') }}" style="display:inline;">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                    <button type="submit" class="btn btn-danger" id="restoreBtn" disabled>
+                    <button type="submit" class="btn btn-danger">
                         <i class="fas fa-cloud-download-alt"></i> Restore Now
                     </button>
                 </form>
@@ -159,28 +159,5 @@
         </div>
     </div>
 </div>
-
-<script>
-    // Countdown timer for restore button
-    $('#restoreModal').on('show.bs.modal', function() {
-        let countdownValue = 10;
-        const countdownEl = document.getElementById('countdown');
-        const restoreBtn = document.getElementById('restoreBtn');
-        
-        const countdownInterval = setInterval(() => {
-            countdownValue--;
-            countdownEl.textContent = countdownValue;
-            
-            if (countdownValue <= 0) {
-                clearInterval(countdownInterval);
-                restoreBtn.disabled = false;
-            }
-        }, 1000);
-        
-        $(this).one('hidden.bs.modal', function() {
-            clearInterval(countdownInterval);
-        });
-    });
-</script>
 {% endif %}
 {% endblock %}

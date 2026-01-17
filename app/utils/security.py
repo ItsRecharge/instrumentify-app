@@ -16,8 +16,9 @@ class RateLimiter:
     def _cleanup_old_entries(self, window_seconds):
         """Remove expired entries to prevent memory growth."""
         now = time.time()
-        # Cleanup every 5 minutes
-        if now - self._last_cleanup > 300:
+        # Cleanup at interval of window_seconds or 300s, whichever is smaller
+        cleanup_interval = min(window_seconds, 300)
+        if now - self._last_cleanup > cleanup_interval:
             cutoff = now - window_seconds
             for key in list(self._attempts.keys()):
                 self._attempts[key] = [t for t in self._attempts[key] if t > cutoff]
@@ -26,7 +27,7 @@ class RateLimiter:
             self._last_cleanup = now
     
     def check(self, identifier, max_attempts, window_seconds):
-        """Check if request should be allowed."""
+        """Check if request should be allowed. Returns (allowed, remaining_wait_seconds)."""
         now = time.time()
         self._cleanup_old_entries(window_seconds)
         
@@ -39,10 +40,13 @@ class RateLimiter:
         
         # Check if limit exceeded
         if len(self._attempts[identifier]) >= max_attempts:
-            return False
+            # Calculate how long until oldest attempt expires
+            oldest_attempt = min(self._attempts[identifier])
+            wait_seconds = int((oldest_attempt + window_seconds) - now)
+            return False, max(wait_seconds, 0)
         
         self._attempts[identifier].append(now)
-        return True
+        return True, 0
 
 
 # Global rate limiter instance
@@ -62,8 +66,17 @@ def rate_limit(max_attempts=None, window_seconds=None, enabled=True):
         def wrapper(*args, **kwargs):
             identifier = request.remote_addr
             
-            if not _rate_limiter.check(identifier, max_attempts, window_seconds):
-                flash('Too many attempts. Please try again later.', 'error')
+            allowed, wait_seconds = _rate_limiter.check(identifier, max_attempts, window_seconds)
+            if not allowed:
+                wait_minutes = wait_seconds // 60
+                wait_secs = wait_seconds % 60
+                if wait_minutes > 0:
+                    wait_text = f'{wait_minutes} minute(s) and {wait_secs} second(s)' if wait_secs > 0 else f'{wait_minutes} minute(s)'
+                else:
+                    wait_text = f'{wait_secs} second(s)'
+                    
+                flash(f'Too many login attempts! You have exceeded the limit of {max_attempts} attempts. '
+                      f'Please wait {wait_text} before trying again.', 'error')
                 return render_template('login.html'), 429
             
             return f(*args, **kwargs)
@@ -76,35 +89,47 @@ def is_valid_email(email):
     if not email or '..' in email:  # Reject consecutive dots
         return False
     
-    # RFC 5322 simplified pattern
-    pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+    # Improved RFC 5322 simplified pattern - supports newer TLDs and international domains
+    # Allows 1+ char TLDs for future compatibility
+    pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{1,}$'
     return re.match(pattern, email) is not None
 
 
 def is_valid_password(password, config):
-    """Validate password against configured requirements."""
+    """Validate password against configured requirements. Returns (is_valid, message) with clear constraint info."""
     if not config.get('SECURITY_STRONG_PASSWORDS', False):
         # Legacy mode: minimum 6 characters
         if len(password) < 6:
             return False, "Password must be at least 6 characters"
         return True, "Valid"
     
-    # Strong password mode
+    # Strong password mode - collect all requirements for helpful messaging
+    requirements = []
+    failed = []
+    
     min_length = config.get('SECURITY_PASSWORD_MIN_LENGTH', 8)
+    requirements.append(f"at least {min_length} characters")
     if len(password) < min_length:
-        return False, f"Password must be at least {min_length} characters"
+        failed.append(f"at least {min_length} characters (currently {len(password)})")
     
-    if config.get('SECURITY_PASSWORD_REQUIRE_UPPERCASE', True):
+    # Note: defaults are False to match config_security.py defaults
+    if config.get('SECURITY_PASSWORD_REQUIRE_UPPERCASE', False):
+        requirements.append("one uppercase letter (A-Z)")
         if not re.search(r'[A-Z]', password):
-            return False, "Password must contain at least one uppercase letter"
+            failed.append("one uppercase letter (A-Z)")
     
-    if config.get('SECURITY_PASSWORD_REQUIRE_LOWERCASE', True):
+    if config.get('SECURITY_PASSWORD_REQUIRE_LOWERCASE', False):
+        requirements.append("one lowercase letter (a-z)")
         if not re.search(r'[a-z]', password):
-            return False, "Password must contain at least one lowercase letter"
+            failed.append("one lowercase letter (a-z)")
     
-    if config.get('SECURITY_PASSWORD_REQUIRE_NUMBER', True):
+    if config.get('SECURITY_PASSWORD_REQUIRE_NUMBER', False):
+        requirements.append("one number (0-9)")
         if not re.search(r'[0-9]', password):
-            return False, "Password must contain at least one number"
+            failed.append("one number (0-9)")
+    
+    if failed:
+        return False, f"Password is missing: {', '.join(failed)}"
     
     return True, "Valid"
 
@@ -127,20 +152,32 @@ def escape_csv_value(value, enabled=True):
     return value
 
 
-def validate_name(name, max_length=50):
-    """Validate name format (letters, spaces, hyphens, apostrophes)."""
-    if not name or len(name) > max_length:
+def validate_name(name, max_length=100):
+    """Validate name format. Supports international characters, numbers (for suffixes like III), spaces, hyphens, apostrophes, dots, parentheses, and special Unicode characters."""
+    if not name:
         return False
-    return bool(re.match(r"^[a-zA-Z\s\'-]{1,}$", name))
+    name = name.strip()
+    if len(name) > max_length or len(name) < 1:
+        return False
+    # Allow Unicode letters, numbers, spaces, hyphens, apostrophes, dots, parentheses, 
+    # and common special characters (Hawaiian ʻokina, etc.)
+    # This supports international names, nicknames in parentheses, Roman numerals, and cultural names
+    return bool(re.match(r"^[\w\s\'\-\.\(\)ʻʼ`]+$", name, re.UNICODE))
 
 
-def validate_uuid(uuid_code, pattern=r'^[a-zA-Z0-9-]{1,50}$'):
-    """Validate UUID format."""
+def validate_uuid(uuid_code, pattern=r'^[a-zA-Z0-9\-_./:# +&]{1,100}$'):
+    """Validate UUID format. Allows alphanumeric, hyphens, underscores, dots, slashes, colons, hash, plus, ampersand, and spaces."""
+    if not uuid_code:
+        return False
+    # Strip leading/trailing whitespace but allow internal spaces for some barcode formats
+    uuid_code = uuid_code.strip()
+    if not uuid_code:
+        return False
     return bool(re.match(pattern, uuid_code))
 
 
-def sanitize_notes(notes, max_length=500):
-    """Sanitize and truncate notes field."""
+def sanitize_notes(notes, max_length=1000):
+    """Sanitize and truncate notes field. Increased to 1000 chars for detailed histories."""
     if not notes:
         return ''
     return notes.strip()[:max_length]

@@ -299,9 +299,15 @@ def manual_checkout():
         checkout_term = request.form.get('checkout_term', '').strip()
         condition_out = request.form.get('condition_out', 'Good')
         notes = request.form.get('notes', '').strip()
+        override = request.form.get('override') == 'true'
         
-        if not all([uuid, student_name, student_email, student_id, grad_year, checkout_term]):
-            flash('All required fields must be filled out.', 'danger')
+        # Only UUID and student name are truly required for checkout
+        if not uuid or not student_name:
+            missing = []
+            if not uuid: missing.append('UUID/Barcode')
+            if not student_name: missing.append('Student Name')
+            flash(f'Required fields missing: {", ".join(missing)}. '
+                  f'Note: Email, Student ID, Grad Year, and Checkout Term are optional but recommended for record-keeping.', 'danger')
             return redirect(url_for('admin.manual_checkout'))
         
         # Find instrument
@@ -310,8 +316,10 @@ def manual_checkout():
             flash(f'Instrument with UUID {uuid} not found.', 'danger')
             return redirect(url_for('admin.manual_checkout'))
         
-        if instrument.get('checked_out') == 'Yes':
-            flash(f'Instrument {uuid} is already checked out.', 'warning')
+        if instrument.get('checked_out') == 'Yes' and not override:
+            current_student = instrument.get('student_name', 'Unknown')
+            flash(f'Instrument {uuid} is already checked out to {current_student}. '
+                  f'Use the "Override" option to reassign this instrument to a new student.', 'warning')
             return redirect(url_for('admin.manual_checkout'))
         
         checkout_date = datetime.now()
@@ -375,7 +383,8 @@ def export_instruments():
         return redirect(url_for('auth.login'))
     
     if not current_app.feature_settings.get('export_functionality_enabled', True):
-        flash('Export functionality is disabled', 'error')
+        flash('Export disabled: The export functionality is currently disabled by an administrator. '
+              'Contact your system administrator to enable exports in the settings.', 'error')
         return redirect(url_for('instruments.list_instruments'))
     
     current_app.audit_logger.log('EXPORT', 'Exported instruments list')
@@ -397,7 +406,8 @@ def export_instruments():
         return response
     except Exception as e:
         current_app.logger.error(f"Error exporting instruments: {e}")
-        flash('Error exporting instruments', 'error')
+        flash(f'Export failed: Unable to generate instruments CSV file. '
+              f'Error: {str(e)}. Check application logs for details.', 'error')
         return redirect(url_for('instruments.list_instruments'))
 
 
@@ -437,7 +447,8 @@ def export_users():
         return response
     except Exception as e:
         current_app.logger.error(f"Error exporting users: {e}")
-        flash('Error exporting users', 'error')
+        flash(f'User export failed: Unable to generate users CSV file. '
+              f'Error: {str(e)}. Ensure the users.csv file exists and is readable.', 'error')
         return redirect(url_for('admin.dashboard'))
 
 
@@ -450,7 +461,8 @@ def export_checkout_history():
         return redirect(url_for('auth.login'))
     
     if not current_app.feature_settings.get('export_functionality_enabled', True):
-        flash('Export functionality is disabled', 'error')
+        flash('Export disabled: Checkout history export is currently disabled. '
+              'Enable export functionality in settings to download history.', 'error')
         return redirect(url_for('admin.dashboard'))
     
     current_app.audit_logger.log('EXPORT', 'Exported checkout history')
@@ -472,5 +484,6 @@ def export_checkout_history():
         return response
     except Exception as e:
         current_app.logger.error(f"Error exporting checkout history: {e}")
-        flash('Error exporting checkout history', 'error')
+        flash(f'History export failed: Unable to generate checkout history CSV. '
+              f'Error: {str(e)}. Check that checkout_history.csv exists and is accessible.', 'error')
         return redirect(url_for('admin.dashboard'))

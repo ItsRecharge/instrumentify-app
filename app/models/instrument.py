@@ -3,10 +3,11 @@
 import os
 import csv
 from app.utils.security import escape_csv_value
+from app.utils.cache import SimpleCache
 
 
 class InstrumentModel:
-    """Handle instrument CRUD operations."""
+    """Handle instrument CRUD operations with in-memory caching."""
     
     FIELDNAMES = [
         'brand', 'instrument_type', 'serial_number', 'uuid', 'condition',
@@ -17,6 +18,8 @@ class InstrumentModel:
     def __init__(self, csv_file, config):
         self.csv_file = csv_file
         self.config = config
+        self._cache = SimpleCache()
+        self._uuid_index = {}  # In-memory index for O(1) UUID lookups
         self._ensure_file_exists()
     
     def _ensure_file_exists(self):
@@ -26,8 +29,17 @@ class InstrumentModel:
                 writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
                 writer.writeheader()
     
-    def get_all(self):
-        """Get all instruments."""
+    def get_all(self, use_cache=True):
+        """Get all instruments with caching.
+        
+        Args:
+            use_cache: If True, return cached results (60s TTL), otherwise read from disk
+        """
+        if use_cache:
+            cached = self._cache.get('all_instruments')
+            if cached is not None:
+                return cached
+        
         instruments = []
         try:
             with open(self.csv_file, 'r', encoding='utf-8') as f:
@@ -35,17 +47,33 @@ class InstrumentModel:
                 instruments = list(reader)
         except FileNotFoundError:
             pass
+        
+        # Cache for 60 seconds
+        self._cache.set('all_instruments', instruments, ttl=60)
+        
+        # Build UUID index for O(1) lookups
+        self._uuid_index = {i.get('uuid'): i for i in instruments if i.get('uuid')}
+        
         return instruments
     
-    def get_by_uuid(self, uuid):
-        """Get single instrument by UUID."""
-        for instrument in self.get_all():
+    def get_by_uuid(self, uuid, use_cache=True):
+        """Get single instrument by UUID using indexed lookup (O(1))."""
+        # Try index first (O(1) lookup)
+        if use_cache and uuid in self._uuid_index:
+            return self._uuid_index[uuid]
+        
+        # Fallback to full scan if index not built or cache disabled
+        for instrument in self.get_all(use_cache=use_cache):
             if instrument.get('uuid') == uuid:
                 return instrument
         return None
     
     def uuid_exists(self, uuid):
-        """Check if UUID already exists."""
+        """Check if UUID already exists using O(1) index lookup."""
+        # Use index if available
+        if self._uuid_index:
+            return uuid in self._uuid_index
+        # Otherwise do normal lookup
         return self.get_by_uuid(uuid) is not None
     
     def add(self, instrument_data):
@@ -65,6 +93,9 @@ class InstrumentModel:
             if f.tell() == 0:
                 writer.writeheader()
             writer.writerow(instrument_data)
+        
+        # Invalidate cache after write
+        self._invalidate_cache()
     
     def update(self, uuid, updates):
         """
@@ -88,6 +119,8 @@ class InstrumentModel:
         
         if found:
             self._write_all(instruments)
+            # Invalidate cache after write
+            self._invalidate_cache()
         
         return found
 
@@ -115,6 +148,8 @@ class InstrumentModel:
         
         if deleted:
             self._write_all(instruments)
+            # Invalidate cache after write
+            self._invalidate_cache()
         
         return deleted
     
@@ -146,6 +181,8 @@ class InstrumentModel:
         
         if found:
             self._write_all(instruments)
+            # Invalidate cache after write
+            self._invalidate_cache()
             return student_name
         
         return None
@@ -175,6 +212,8 @@ class InstrumentModel:
         
         if count > 0:
             self._write_all(instruments)
+            # Invalidate cache after write
+            self._invalidate_cache()
         
         return count
     
@@ -186,7 +225,7 @@ class InstrumentModel:
             writer.writerows(instruments)
     
     def get_stats(self):
-        """Get instrument statistics."""
+        """Get instrument statistics (uses cached data)."""
         instruments = self.get_all()
         total = len(instruments)
         checked_out = sum(1 for i in instruments if i.get('checked_out') == 'Yes')
@@ -196,4 +235,16 @@ class InstrumentModel:
             'total': total,
             'available': available,
             'checked_out': checked_out
+        }
+    
+    def _invalidate_cache(self):
+        """Invalidate all caches after data modification."""
+        self._cache.clear()
+        self._uuid_index.clear()
+    
+    def get_cache_stats(self):
+        """Get cache statistics for monitoring."""
+        return {
+            'cache_stats': self._cache.get_stats(),
+            'index_size': len(self._uuid_index)
         }

@@ -26,12 +26,14 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                     <div class="form-group">
                         <label for="first_name"><i class="fas fa-user"></i> First Name</label>
-                        <input type="text" name="first_name" id="first_name" class="form-control" placeholder="John" required>
+                        <input type="text" name="first_name" id="first_name" class="form-control" placeholder="John" required maxlength="100">
+                        <small class="form-text text-muted">Maximum 100 characters</small>
                     </div>
 
                     <div class="form-group">
                         <label for="last_name"><i class="fas fa-user"></i> Last Name</label>
-                        <input type="text" name="last_name" id="last_name" class="form-control" placeholder="Doe" required>
+                        <input type="text" name="last_name" id="last_name" class="form-control" placeholder="Doe" required maxlength="100">
+                        <small class="form-text text-muted">Maximum 100 characters</small>
                     </div>
 
                     <div class="form-group">
@@ -42,7 +44,16 @@
                     <div class="form-group">
                         <label for="password"><i class="fas fa-key"></i> Password</label>
                         <input type="password" name="password" id="password" class="form-control" placeholder="Choose a strong password" required>
-                        <small class="form-text text-muted">At least 8 characters recommended</small>
+                        <small class="form-text text-muted">
+                            {% if config.SECURITY_STRONG_PASSWORDS %}
+                                Minimum {{ config.SECURITY_PASSWORD_MIN_LENGTH or 8 }} characters
+                                {%- if config.SECURITY_PASSWORD_REQUIRE_UPPERCASE %}, uppercase{% endif %}
+                                {%- if config.SECURITY_PASSWORD_REQUIRE_LOWERCASE %}, lowercase{% endif %}
+                                {%- if config.SECURITY_PASSWORD_REQUIRE_NUMBER %}, number{% endif %}
+                            {% else %}
+                                Minimum 6 characters
+                            {% endif %}
+                        </small>
                     </div>
 
                     <div class="form-group">
