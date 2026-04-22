@@ -2,6 +2,7 @@
 
 import os
 import csv
+import json
 import mimetypes
 from datetime import datetime, date, timedelta
 from app.utils.cache import SimpleCache
@@ -19,42 +20,47 @@ def allowed_file(filename, allowed_extensions):
 
 def validate_mime_type(file, validate_enabled=True):
     """Validate file is actually an image by checking file header bytes."""
-    if not validate_enabled or not file:
-        return validate_enabled and file is not None
+    if not file:
+        return False
+
+    if not validate_enabled:
+        return True
     
     # First check extension-based MIME type
-    mime_type, _ = mimetypes.guess_type(file.filename)
+    mime_type, _ = mimetypes.guess_type(getattr(file, 'filename', ''))
     if not mime_type or not mime_type.startswith('image/'):
         return False
     
     # Read file header to verify actual content (magic bytes)
     try:
         header = file.read(16)
-        file.seek(0)  # Reset file pointer for later use
-        
-        # Check common image magic bytes
-        # JPEG: FF D8 FF
-        # PNG: 89 50 4E 47 0D 0A 1A 0A
-        # GIF: 47 49 46 38 (GIF8)
-        # WebP: 52 49 46 46 ... 57 45 42 50
-        # BMP: 42 4D
-        if header[:3] == b'\xff\xd8\xff':  # JPEG
-            return True
-        if header[:8] == b'\x89PNG\r\n\x1a\n':  # PNG
-            return True
-        if header[:4] == b'GIF8':  # GIF
-            return True
-        if header[:4] == b'RIFF' and header[8:12] == b'WEBP':  # WebP
-            return True
-        if header[:2] == b'BM':  # BMP
-            return True
-        
-        # If we can't verify magic bytes, fall back to extension check
-        # but warn that content couldn't be verified
-        return True  # Allow if extension is valid but content check inconclusive
     except Exception:
-        # If we can't read the file, fall back to extension-based check
+        return False
+    finally:
+        try:
+            file.seek(0)  # Reset file pointer for later use
+        except Exception:
+            pass
+        
+    # Check common image magic bytes
+    # JPEG: FF D8 FF
+    # PNG: 89 50 4E 47 0D 0A 1A 0A
+    # GIF: 47 49 46 38 (GIF8)
+    # WebP: 52 49 46 46 ... 57 45 42 50
+    # BMP: 42 4D
+    if header[:3] == b'\xff\xd8\xff':  # JPEG
         return True
+    if header[:8] == b'\x89PNG\r\n\x1a\n':  # PNG
+        return True
+    if header[:4] == b'GIF8':  # GIF
+        return True
+    if header[:4] == b'RIFF' and header[8:12] == b'WEBP':  # WebP
+        return True
+    if header[:2] == b'BM':  # BMP
+        return True
+
+    # Unverified content is rejected even if extension is image/*.
+    return False
 
 
 def get_dropdown_values(csv_file, deduplicate=True):
@@ -188,7 +194,38 @@ def _school_year_bounds(anchor_date, start_mmdd, end_mmdd):
     return start, end
 
 
-def compute_due_date_for_term(checkout_dt, checkout_term, config):
+def _cohort_overrides(config):
+    """Return cohort override mapping from config dict or JSON string."""
+    raw_value = config.get('SCHOOL_YEAR_COHORT_OVERRIDES', {})
+    if isinstance(raw_value, dict):
+        return raw_value
+    if isinstance(raw_value, str) and raw_value.strip():
+        try:
+            parsed = json.loads(raw_value)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            return {}
+    return {}
+
+
+def _resolve_school_year_mmdd(config, grad_year=None):
+    """Resolve school-year start/end MM-DD values with optional cohort override."""
+    start_value = config.get('SCHOOL_YEAR_START_MM_DD')
+    end_value = config.get('SCHOOL_YEAR_END_MM_DD')
+
+    cohort_key = str(grad_year).strip() if grad_year is not None else ''
+    if cohort_key:
+        overrides = _cohort_overrides(config)
+        cohort_override = overrides.get(cohort_key)
+        if isinstance(cohort_override, dict):
+            start_value = cohort_override.get('start_mm_dd', cohort_override.get('start', start_value))
+            end_value = cohort_override.get('end_mm_dd', cohort_override.get('end', end_value))
+
+    return _parse_mmdd(start_value), _parse_mmdd(end_value)
+
+
+def compute_due_date_for_term(checkout_dt, checkout_term, config, grad_year=None):
     """Compute due date based on checkout term and configured school year boundaries.
 
     Terms supported: school year, summer, both (and common variations, case-insensitive).
@@ -202,21 +239,33 @@ def compute_due_date_for_term(checkout_dt, checkout_term, config):
         except Exception:
             return (datetime.now().date() + timedelta(days=loan_days))
 
-    start_mmdd = _parse_mmdd(config.get('SCHOOL_YEAR_START_MM_DD'))
-    end_mmdd = _parse_mmdd(config.get('SCHOOL_YEAR_END_MM_DD'))
+    start_mmdd, end_mmdd = _resolve_school_year_mmdd(config, grad_year)
 
     if not start_mmdd or not end_mmdd:
         return (checkout_dt + timedelta(days=loan_days)).date()
 
     today_date = checkout_dt.date()
-    current_start, current_end = _school_year_bounds(today_date, start_mmdd, end_mmdd)
+    try:
+        current_start, current_end = _school_year_bounds(today_date, start_mmdd, end_mmdd)
+    except ValueError:
+        return (checkout_dt + timedelta(days=loan_days)).date()
 
     # Calculate next cycle start/end for summer/both
     next_start_year = today_date.year
-    next_start = date(next_start_year, start_mmdd[0], start_mmdd[1])
+    try:
+        next_start = date(next_start_year, start_mmdd[0], start_mmdd[1])
+    except ValueError:
+        return (checkout_dt + timedelta(days=loan_days)).date()
     if next_start <= today_date:
-        next_start = date(next_start_year + 1, start_mmdd[0], start_mmdd[1])
-    next_cycle_start, next_cycle_end = _school_year_bounds(next_start, start_mmdd, end_mmdd)
+        try:
+            next_start = date(next_start_year + 1, start_mmdd[0], start_mmdd[1])
+        except ValueError:
+            return (checkout_dt + timedelta(days=loan_days)).date()
+
+    try:
+        next_cycle_start, next_cycle_end = _school_year_bounds(next_start, start_mmdd, end_mmdd)
+    except ValueError:
+        return (checkout_dt + timedelta(days=loan_days)).date()
 
     # Normalize term - case insensitive and handle common variations
     term = (checkout_term or '').strip().lower().replace('-', ' ').replace('_', ' ')

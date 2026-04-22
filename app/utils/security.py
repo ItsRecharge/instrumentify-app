@@ -12,18 +12,30 @@ class RateLimiter:
     def __init__(self):
         self._attempts = {}
         self._last_cleanup = time.time()
+        self._max_identifiers = 10000
     
     def _cleanup_old_entries(self, window_seconds):
         """Remove expired entries to prevent memory growth."""
         now = time.time()
-        # Cleanup at interval of window_seconds or 300s, whichever is smaller
-        cleanup_interval = min(window_seconds, 300)
+        # Cleanup frequently enough for long-running processes.
+        cleanup_interval = min(max(window_seconds, 60), 300)
         if now - self._last_cleanup > cleanup_interval:
             cutoff = now - window_seconds
             for key in list(self._attempts.keys()):
                 self._attempts[key] = [t for t in self._attempts[key] if t > cutoff]
                 if not self._attempts[key]:
                     del self._attempts[key]
+
+            # Keep a hard upper bound on tracked identifiers.
+            if len(self._attempts) > self._max_identifiers:
+                sorted_keys = sorted(
+                    self._attempts.keys(),
+                    key=lambda identifier: min(self._attempts[identifier]) if self._attempts[identifier] else now
+                )
+                overflow = len(self._attempts) - self._max_identifiers
+                for key in sorted_keys[:overflow]:
+                    self._attempts.pop(key, None)
+
             self._last_cleanup = now
     
     def check(self, identifier, max_attempts, window_seconds):

@@ -30,12 +30,24 @@ DAILY_ADMIN_SUMMARY_SENT_LOG = 'data/daily_admin_summary_sent.txt'
 CHECKOUT_LOAN_PERIOD_DAYS = 90
 CHECKOUT_RETURN_REMINDERS_ENABLED = True
 CHECKOUT_REMINDER_DAYS_BEFORE = 2
+# Staged reminders (days relative to due date): positive = before due, 0 = day-of, negative = overdue
+CHECKOUT_REMINDER_STAGES = [7, 2, 0, -3, -7]
 CHECKOUT_REMINDER_INTERVAL_SECONDS = 3600
 CHECKOUT_REMINDER_SEND_HOUR = 8
 
 # School year term boundaries (MM-DD format)
 SCHOOL_YEAR_START_MM_DD = '08-15'
 SCHOOL_YEAR_END_MM_DD = '06-15'
+
+# Optional cohort-specific overrides for school year boundaries by graduation year
+# Example:
+# SCHOOL_YEAR_COHORT_OVERRIDES = {
+#     '2027': {'start_mm_dd': '08-15', 'end_mm_dd': '06-01'},
+# }
+SCHOOL_YEAR_COHORT_OVERRIDES = {}
+
+# Focus graduation year shown in check-in workflows
+CHECKIN_GRADUATING_YEAR = 2026
 
 # ============================================
 # SIGNUP CODE SETTINGS

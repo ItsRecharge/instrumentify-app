@@ -128,11 +128,11 @@
                         </div>
 
                         <!-- Submit Button -->
-                        <div class="text-center mt-4">
-                            <button type="submit" class="btn btn-success btn-lg px-5">
+                        <div class="d-flex flex-wrap justify-content-center submit-btn-group mt-4" style="gap: 0.5rem;">
+                            <button type="submit" class="btn btn-success btn-lg">
                                 <i class="fas fa-check"></i> Complete Checkout
                             </button>
-                            <a href="/admin" class="btn btn-secondary btn-lg px-5 ml-2">
+                            <a href="/admin" class="btn btn-secondary btn-lg">
                                 <i class="fas fa-times"></i> Cancel
                             </a>
                         </div>
@@ -193,36 +193,6 @@
     </div>
 </div>
 
-<style>
-    .page-header {
-        padding-bottom: 1rem;
-        border-bottom: 2px solid #e9ecef;
-        margin-bottom: 2rem;
-    }
-    
-    .page-header h2 {
-        color: #0f3d47;
-        font-weight: 700;
-    }
-    
-    .card {
-        border: none;
-        border-radius: 10px;
-    }
-    
-    .card-header {
-        border-radius: 10px 10px 0 0 !important;
-    }
-    
-    #instrumentPreview {
-        margin-top: 1rem;
-    }
-    
-    .select-instrument {
-        cursor: pointer;
-    }
-</style>
-
 <script>
 $(document).ready(function() {
     // Initialize DataTable for available instruments
@@ -273,17 +243,18 @@ $(document).ready(function() {
                 var parts = text.split(' - ');
                 if (parts.length > 1) {
                     var instrumentInfo = parts[0].trim();
-                    $('#previewContent').html('<p class="mb-0">' + instrumentInfo + '</p>');
+                    var $p = $('<p class="mb-0">').text(instrumentInfo);
+                    $('#previewContent').empty().append($p);
                     $('#instrumentPreview').show();
                 }
             }
         } else {
-            $('#previewContent').html(
-                '<p class="mb-0">' +
-                '<strong>' + brand + ' ' + type + '</strong><br>' +
-                'Serial: ' + serial + ' | Condition: ' + condition +
-                '</p>'
-            );
+            var $p = $('<p class="mb-0">');
+            var $strong = $('<strong>').text(brand + ' ' + type);
+            $p.append($strong)
+              .append($('<br>'))
+              .append(document.createTextNode('Serial: ' + serial + ' | Condition: ' + condition));
+            $('#previewContent').empty().append($p);
             $('#instrumentPreview').show();
         }
     }

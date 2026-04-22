@@ -31,9 +31,9 @@
                             </label>
                             <select id="graduationFilter" class="form-control">
                                 <option value="all">All Students</option>
-                                <option value="2026" selected>Graduating 2026 (Current Year)</option>
-                                <option value="2027">Graduating 2027</option>
-                                <option value="2025">Graduated 2025</option>
+                                {% for year in grad_year_options %}
+                                <option value="{{ year }}" {% if year == focus_grad_year %}selected{% endif %}>{{ year }}{% if year == focus_grad_year %} (Focus Year){% endif %}</option>
+                                {% endfor %}
                                 <option value="other">Other Years</option>
                             </select>
                         </div>
@@ -59,9 +59,9 @@
         <div class="col-12">
             <div class="alert alert-warning">
                 <h5><i class="fas fa-graduation-cap"></i> Graduating Students Alert</h5>
-                <p class="mb-2">There are <strong>{{ graduating_count }}</strong> instruments checked out to students graduating in 2026.</p>
+                <p class="mb-2">There are <strong>{{ graduating_count }}</strong> instruments checked out to students graduating in {{ focus_grad_year }}.</p>
                 <button id="checkInAllGraduating" class="btn btn-warning btn-sm">
-                    <i class="fas fa-user-graduate"></i> Check In All Graduating Students (2026)
+                    <i class="fas fa-user-graduate"></i> Check In All Graduating Students ({{ focus_grad_year }})
                 </button>
             </div>
         </div>
@@ -118,7 +118,7 @@
                                     </td>
                                     <td>
                                         {% if instrument.grad_year %}
-                                            {% if instrument.grad_year == '2026' %}
+                                            {% if instrument.grad_year == focus_grad_year %}
                                                 <span class="badge badge-warning">
                                                     <i class="fas fa-graduation-cap"></i> {{ instrument.grad_year }}
                                                 </span>
@@ -156,92 +156,10 @@
     </div>
 </div>
 
-<style>
-    .page-header {
-        background: white;
-        padding: 2rem;
-        border-radius: 10px;
-        margin-bottom: 1rem;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-        border-left: 4px solid var(--primary);
-    }
-
-    .page-header h2 {
-        margin: 0;
-        font-weight: 700;
-        color: var(--primary-dark);
-    }
-
-    .page-header p {
-        margin: 0.5rem 0 0 0;
-        color: var(--text-light);
-    }
-
-    .info-badge {
-        background: #f8f9fa;
-        padding: 0.75rem;
-        border-radius: 8px;
-        text-align: center;
-        border: 2px solid #e9ecef;
-        margin-top: 8px;
-    }
-
-    .info-badge strong {
-        font-size: 1.5rem;
-        color: var(--primary);
-        display: block;
-    }
-
-    .instrument-row {
-        transition: background-color 0.2s;
-    }
-
-    .instrument-row:hover {
-        background-color: #f8f9fa;
-    }
-
-    .card {
-        border: none;
-        box-shadow: 0 2px 10px rgba(0,0,0,0.08);
-        border-radius: 10px;
-    }
-
-    .card-header {
-        background: white;
-        border-bottom: 2px solid #f0f0f0;
-        padding: 1.25rem;
-        border-radius: 10px 10px 0 0 !important;
-    }
-
-    .table thead th {
-        border-bottom: 2px solid #667eea;
-        color: #667eea;
-        font-weight: 600;
-        text-transform: uppercase;
-        font-size: 0.85rem;
-    }
-
-    .badge-warning {
-        background-color: #ffc107;
-        color: #000;
-        font-weight: 600;
-        padding: 0.4rem 0.6rem;
-    }
-
-    .alert-warning {
-        border-left: 4px solid #ffc107;
-        background-color: #fff3cd;
-        border-radius: 8px;
-    }
-
-    .alert-warning h5 {
-        color: #856404;
-        font-weight: 700;
-    }
-</style>
-
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    const focusGradYear = '{{ focus_grad_year }}';
+    const knownGradYears = {{ grad_year_options|tojson }};
     const searchBox = document.getElementById('searchBox');
     const gradFilter = document.getElementById('graduationFilter');
     const selectAll = document.getElementById('selectAll');
@@ -267,10 +185,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
             if (gradYear === 'all') {
                 showGrad = true;
-            } else if (gradYear === '2026') {
-                showGrad = rowGradYear === '2026';
             } else if (gradYear === 'other') {
-                showGrad = rowGradYear && rowGradYear !== '2026' && rowGradYear !== '2027' && rowGradYear !== '2025';
+                showGrad = rowGradYear && !knownGradYears.includes(rowGradYear);
             } else {
                 showGrad = rowGradYear === gradYear;
             }
@@ -333,14 +249,16 @@ document.addEventListener('DOMContentLoaded', function() {
     // Check in all graduating students
     if (checkInAllGraduating) {
         checkInAllGraduating.addEventListener('click', function() {
-            const graduating = Array.from(tbody.querySelectorAll('.instrument-row[data-grad-year="2026"] .instrument-checkbox')).map(cb => cb.value);
+            const graduating = Array.from(
+                tbody.querySelectorAll(`.instrument-row[data-grad-year="${focusGradYear}"] .instrument-checkbox`)
+            ).map(cb => cb.value);
             
             if (graduating.length === 0) {
-                alert('No instruments checked out to graduating students (2026).');
+                alert(`No instruments checked out to graduating students (${focusGradYear}).`);
                 return;
             }
 
-            if (confirm(`Check in ALL ${graduating.length} instrument(s) from students graduating in 2026?`)) {
+            if (confirm(`Check in ALL ${graduating.length} instrument(s) from students graduating in ${focusGradYear}?`)) {
                 bulkCheckIn(graduating);
             }
         });

@@ -5,25 +5,45 @@ import csv
 import bcrypt
 from app.utils.security import normalize_email, escape_csv_value
 from app.utils.cache import SimpleCache
+from app.utils.file_ops import locked_file_path
 
 
 class UserModel:
     """Handle user operations - authentication, registration, lookup."""
     
-    def __init__(self, csv_file, admin_email, admin_password, config):
+    def __init__(self, csv_file, admin_email, admin_password_hash, config):
         self.csv_file = csv_file
         self.admin_email = admin_email
-        self.admin_password = admin_password
+        self.admin_password_hash = (admin_password_hash or '').strip()
         self.config = config
         self._cache = SimpleCache()
         self._ensure_file_exists()
     
     def _ensure_file_exists(self):
         """Create CSV file with headers if it doesn't exist."""
-        if not os.path.exists(self.csv_file):
-            with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
-                writer = csv.DictWriter(f, fieldnames=['first_name', 'last_name', 'email', 'password'])
-                writer.writeheader()
+        with locked_file_path(self.csv_file):
+            if not os.path.exists(self.csv_file):
+                with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
+                    writer = csv.DictWriter(f, fieldnames=['first_name', 'last_name', 'email', 'password'])
+                    writer.writeheader()
+
+    def _admin_password_matches(self, email, password):
+        """Validate admin credentials using a bcrypt hash."""
+        admin_email = normalize_email(
+            self.admin_email,
+            self.config.get('SECURITY_NORMALIZE_EMAILS', True)
+        )
+        if email != admin_email:
+            return False
+
+        # Enforce hashed admin credentials.
+        if not self.admin_password_hash.startswith('$2'):
+            return False
+
+        try:
+            return bcrypt.checkpw(password.encode('utf-8'), self.admin_password_hash.encode('utf-8'))
+        except Exception:
+            return False
     
     def exists(self, email):
         """Check if user exists by email (cached)."""
@@ -37,18 +57,19 @@ class UserModel:
         
         result = False
         try:
-            with open(self.csv_file, 'r', encoding='utf-8') as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    if not row:
-                        continue
-                    row_email = normalize_email(
-                        row.get('email', ''),
-                        self.config.get('SECURITY_NORMALIZE_EMAILS', True)
-                    )
-                    if row_email == email:
-                        result = True
-                        break
+            with locked_file_path(self.csv_file):
+                with open(self.csv_file, 'r', encoding='utf-8') as f:
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        if not row:
+                            continue
+                        row_email = normalize_email(
+                            row.get('email', ''),
+                            self.config.get('SECURITY_NORMALIZE_EMAILS', True)
+                        )
+                        if row_email == email:
+                            result = True
+                            break
         except FileNotFoundError:
             pass
         
@@ -61,14 +82,15 @@ class UserModel:
         full_name = full_name.strip()
         
         try:
-            with open(self.csv_file, 'r', encoding='utf-8') as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    if not row:
-                        continue
-                    user_full_name = f"{row.get('first_name', '')} {row.get('last_name', '')}".strip()
-                    if user_full_name == full_name:
-                        return True
+            with locked_file_path(self.csv_file):
+                with open(self.csv_file, 'r', encoding='utf-8') as f:
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        if not row:
+                            continue
+                        user_full_name = f"{row.get('first_name', '')} {row.get('last_name', '')}".strip()
+                        if user_full_name == full_name:
+                            return True
         except FileNotFoundError:
             pass
         
@@ -86,16 +108,17 @@ class UserModel:
         hashed_password = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())
         
         # Append to CSV
-        with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-            writer = csv.DictWriter(f, fieldnames=['first_name', 'last_name', 'email', 'password'])
-            if f.tell() == 0:
-                writer.writeheader()
-            writer.writerow({
-                'first_name': first_name,
-                'last_name': last_name,
-                'email': email,
-                'password': hashed_password.decode('utf-8')
-            })
+        with locked_file_path(self.csv_file):
+            with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
+                writer = csv.DictWriter(f, fieldnames=['first_name', 'last_name', 'email', 'password'])
+                if f.tell() == 0:
+                    writer.writeheader()
+                writer.writerow({
+                    'first_name': first_name,
+                    'last_name': last_name,
+                    'email': email,
+                    'password': hashed_password.decode('utf-8')
+                })
         
         # Invalidate cache after adding user
         self._cache.clear()
@@ -108,35 +131,30 @@ class UserModel:
             Full name if authenticated, None otherwise
         """
         email = normalize_email(email, self.config.get('SECURITY_NORMALIZE_EMAILS', True))
-        
-        # Check hardcoded admin first
-        admin_email = normalize_email(
-            self.admin_email,
-            self.config.get('SECURITY_NORMALIZE_EMAILS', True)
-        )
-        
-        if email == admin_email and password == self.admin_password:
+
+        if self._admin_password_matches(email, password):
             return "Admin User"
         
         # Check regular users
         try:
-            with open(self.csv_file, 'r', encoding='utf-8') as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    if not row:
-                        continue
-                    
-                    row_email = normalize_email(
-                        row.get('email', ''),
-                        self.config.get('SECURITY_NORMALIZE_EMAILS', True)
-                    )
-                    
-                    if row_email == email:
-                        try:
-                            if bcrypt.checkpw(password.encode('utf-8'), row['password'].encode('utf-8')):
-                                return f"{row['first_name']} {row['last_name']}"
-                        except Exception:
+            with locked_file_path(self.csv_file):
+                with open(self.csv_file, 'r', encoding='utf-8') as f:
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        if not row:
                             continue
+                        
+                        row_email = normalize_email(
+                            row.get('email', ''),
+                            self.config.get('SECURITY_NORMALIZE_EMAILS', True)
+                        )
+                        
+                        if row_email == email:
+                            try:
+                                if bcrypt.checkpw(password.encode('utf-8'), row['password'].encode('utf-8')):
+                                    return f"{row['first_name']} {row['last_name']}"
+                            except Exception:
+                                continue
         except FileNotFoundError:
             pass
         
@@ -150,35 +168,30 @@ class UserModel:
             True if password is correct, False otherwise
         """
         email = normalize_email(email, self.config.get('SECURITY_NORMALIZE_EMAILS', True))
-        
-        # Check hardcoded admin first
-        admin_email = normalize_email(
-            self.admin_email,
-            self.config.get('SECURITY_NORMALIZE_EMAILS', True)
-        )
-        
-        if email == admin_email and password == self.admin_password:
+
+        if self._admin_password_matches(email, password):
             return True
         
         # Check regular users
         try:
-            with open(self.csv_file, 'r', encoding='utf-8') as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    if not row:
-                        continue
-                    
-                    row_email = normalize_email(
-                        row.get('email', ''),
-                        self.config.get('SECURITY_NORMALIZE_EMAILS', True)
-                    )
-                    
-                    if row_email == email:
-                        try:
-                            if bcrypt.checkpw(password.encode('utf-8'), row['password'].encode('utf-8')):
-                                return True
-                        except Exception:
-                            return False
+            with locked_file_path(self.csv_file):
+                with open(self.csv_file, 'r', encoding='utf-8') as f:
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        if not row:
+                            continue
+                        
+                        row_email = normalize_email(
+                            row.get('email', ''),
+                            self.config.get('SECURITY_NORMALIZE_EMAILS', True)
+                        )
+                        
+                        if row_email == email:
+                            try:
+                                if bcrypt.checkpw(password.encode('utf-8'), row['password'].encode('utf-8')):
+                                    return True
+                            except Exception:
+                                return False
         except FileNotFoundError:
             pass
         
@@ -192,13 +205,14 @@ class UserModel:
         seen = {admin_email.lower()}  # Track lowercase versions for deduplication
         
         try:
-            with open(self.csv_file, 'r', encoding='utf-8') as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    email = normalize_email(row.get('email', '').strip(), normalize)
-                    if email and email.lower() not in seen:
-                        emails.append(email)
-                        seen.add(email.lower())
+            with locked_file_path(self.csv_file):
+                with open(self.csv_file, 'r', encoding='utf-8') as f:
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        email = normalize_email(row.get('email', '').strip(), normalize)
+                        if email and email.lower() not in seen:
+                            emails.append(email)
+                            seen.add(email.lower())
         except FileNotFoundError:
             pass
         

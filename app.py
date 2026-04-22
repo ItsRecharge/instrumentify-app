@@ -11,10 +11,11 @@ All business logic has been extracted into modular components:
 import os
 import logging
 import threading
+import bcrypt
 from pathlib import Path
 from datetime import datetime, timedelta
 
-from flask import Flask, render_template, request, redirect, url_for, session, make_response, send_file, jsonify
+from flask import Flask, render_template, request, redirect, url_for, session, send_file, jsonify, flash
 from flask_wtf.csrf import CSRFProtect
 
 # Load configuration first
@@ -48,7 +49,8 @@ app.secret_key = SECRET_KEY
 if globals().get('SECURITY_CSRF_ENABLED', True):
     csrf = CSRFProtect(app)
     app.config['WTF_CSRF_ENABLED'] = True
-    app.config['WTF_CSRF_TIME_LIMIT'] = None  # No time limit for CSRF tokens
+    # Keep CSRF tokens short-lived to reduce replay risk from stale pages.
+    app.config['WTF_CSRF_TIME_LIMIT'] = 3600
     app.logger.info("CSRF Protection: ENABLED")
 else:
     app.config['WTF_CSRF_ENABLED'] = False
@@ -62,10 +64,8 @@ app.config['MAX_CONTENT_LENGTH'] = SECURITY_MAX_UPLOAD_SIZE_MB * 1024 * 1024
 # Copy all config values to app.config for template access
 config_vars = [k for k in dir() if k.isupper() and not k.startswith('_')]
 for var in config_vars:
-    try:
-        app.config[var] = eval(var)
-    except:
-        pass
+    if var in globals():
+        app.config[var] = globals()[var]
 
 # Session security settings
 if SECURITY_SECURE_SESSIONS:
@@ -169,8 +169,23 @@ DAILY_ADMIN_SUMMARY_SENT_FILE = os.path.join(BASE_DIR, DAILY_ADMIN_SUMMARY_SENT_
 # Store BASE_DIR in app for later use
 app.base_dir = BASE_DIR
 
+
+def _resolve_admin_password_hash(raw_password):
+    """Normalize admin credential to a bcrypt hash."""
+    password_value = str(raw_password or '').strip()
+    if not password_value:
+        return ''
+    if password_value.startswith('$2'):
+        return password_value
+    return bcrypt.hashpw(password_value.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+
+
+admin_password_hash = _resolve_admin_password_hash(ADMIN_PASSWORD)
+app.config['ADMIN_PASSWORD_HASH'] = admin_password_hash
+app.config.pop('ADMIN_PASSWORD', None)
+
 # Initialize models
-app.user_model = UserModel(CSV_FILE, ADMIN_EMAIL, ADMIN_PASSWORD, app.config)
+app.user_model = UserModel(CSV_FILE, ADMIN_EMAIL, admin_password_hash, app.config)
 app.instrument_model = InstrumentModel(INSTRUMENT_FILE, app.config)
 app.checkout_history = CheckoutHistory(CHECKOUT_HISTORY_FILE)
 app.signup_manager = SignupCodeManager(SIGNUP_CODES_FILE, SIGNUP_CODE_EXPIRATION_MINUTES)
@@ -202,6 +217,7 @@ if STORAGE_MANAGEMENT_ENABLED:
 # BACKUP SCHEDULER
 # ============================================
 
+_timer_lock = threading.Lock()
 backup_timer = None
 
 def schedule_backup():
@@ -210,22 +226,26 @@ def schedule_backup():
     if GOOGLE_SHEETS_ENABLED and GOOGLE_SHEETS_BACKUP_MODE == 'timer':
         try:
             app.google_sheets.push_instruments()
-            print(f"[Backup Timer] Backup completed at {datetime.now()}")
+            app.logger.info(f"[Backup Timer] Backup completed at {datetime.now()}")
         except Exception as e:
-            print(f"[Backup Timer] Error during scheduled backup: {e}")
+            app.logger.error(f"[Backup Timer] Error during scheduled backup: {e}", exc_info=True)
         finally:
-            backup_timer = threading.Timer(GOOGLE_SHEETS_BACKUP_INTERVAL, schedule_backup)
-            backup_timer.daemon = True
-            backup_timer.start()
+            with _timer_lock:
+                backup_timer = threading.Timer(GOOGLE_SHEETS_BACKUP_INTERVAL, schedule_backup)
+                backup_timer.daemon = True
+                backup_timer.start()
 
 def start_backup_timer():
     """Start the backup timer if configured."""
     global backup_timer
     if GOOGLE_SHEETS_ENABLED and GOOGLE_SHEETS_BACKUP_MODE == 'timer':
-        backup_timer = threading.Timer(GOOGLE_SHEETS_BACKUP_INTERVAL, schedule_backup)
-        backup_timer.daemon = True
-        backup_timer.start()
-        print(f"[Backup Timer] Started with interval of {GOOGLE_SHEETS_BACKUP_INTERVAL} seconds")
+        with _timer_lock:
+            if backup_timer and backup_timer.is_alive():
+                return
+            backup_timer = threading.Timer(GOOGLE_SHEETS_BACKUP_INTERVAL, schedule_backup)
+            backup_timer.daemon = True
+            backup_timer.start()
+        app.logger.info(f"[Backup Timer] Started with interval of {GOOGLE_SHEETS_BACKUP_INTERVAL} seconds")
 
 # ============================================
 # CHECKOUT REQUESTS AUTO-REFRESH SCHEDULER
@@ -245,22 +265,26 @@ def schedule_checkout_refresh():
                 use_cache=False,  # Force fresh pull from Google Sheets
                 cache_ttl=CHECKOUT_REQUESTS_REFRESH_INTERVAL
             )
-            print(f"[Checkout Refresh] Synced {len(requests)} checkout request(s) at {datetime.now()}")
+            app.logger.info(f"[Checkout Refresh] Synced {len(requests)} checkout request(s) at {datetime.now()}")
         except Exception as e:
-            print(f"[Checkout Refresh] Error during scheduled refresh: {e}")
+            app.logger.error(f"[Checkout Refresh] Error during scheduled refresh: {e}", exc_info=True)
         finally:
-            checkout_refresh_timer = threading.Timer(CHECKOUT_REQUESTS_REFRESH_INTERVAL, schedule_checkout_refresh)
-            checkout_refresh_timer.daemon = True
-            checkout_refresh_timer.start()
+            with _timer_lock:
+                checkout_refresh_timer = threading.Timer(CHECKOUT_REQUESTS_REFRESH_INTERVAL, schedule_checkout_refresh)
+                checkout_refresh_timer.daemon = True
+                checkout_refresh_timer.start()
 
 def start_checkout_refresh_timer():
     """Start the checkout refresh timer if configured."""
     global checkout_refresh_timer
     if GOOGLE_SHEETS_ENABLED and CHECKOUT_REQUESTS_AUTO_REFRESH_ENABLED:
-        checkout_refresh_timer = threading.Timer(CHECKOUT_REQUESTS_REFRESH_INTERVAL, schedule_checkout_refresh)
-        checkout_refresh_timer.daemon = True
-        checkout_refresh_timer.start()
-        print(f"[Checkout Refresh] Started with interval of {CHECKOUT_REQUESTS_REFRESH_INTERVAL} seconds")
+        with _timer_lock:
+            if checkout_refresh_timer and checkout_refresh_timer.is_alive():
+                return
+            checkout_refresh_timer = threading.Timer(CHECKOUT_REQUESTS_REFRESH_INTERVAL, schedule_checkout_refresh)
+            checkout_refresh_timer.daemon = True
+            checkout_refresh_timer.start()
+        app.logger.info(f"[Checkout Refresh] Started with interval of {CHECKOUT_REQUESTS_REFRESH_INTERVAL} seconds")
 
 # ============================================
 # RETURN REMINDER SCHEDULER
@@ -288,7 +312,12 @@ def _parse_due_date(instrument):
     if checkout_str:
         checkout_dt = _parse(checkout_str)
         if checkout_dt:
-            return compute_due_date_for_term(checkout_dt, instrument.get('checkout_term'), app.config)
+            return compute_due_date_for_term(
+                checkout_dt,
+                instrument.get('checkout_term'),
+                app.config,
+                grad_year=instrument.get('grad_year')
+            )
 
     return None
 
@@ -298,12 +327,35 @@ def _send_due_reminders():
     if not app.config.get('CHECKOUT_RETURN_REMINDERS_ENABLED', True):
         return
 
+    def _stage_offsets():
+        configured = app.config.get('CHECKOUT_REMINDER_STAGES')
+        raw_items = []
+        if isinstance(configured, (list, tuple, set)):
+            raw_items = list(configured)
+        elif isinstance(configured, str):
+            raw_items = [item.strip() for item in configured.split(',') if item.strip()]
+
+        offsets = []
+        for item in raw_items:
+            try:
+                offsets.append(int(item))
+            except (TypeError, ValueError):
+                continue
+
+        if not offsets:
+            try:
+                offsets = [int(app.config.get('CHECKOUT_REMINDER_DAYS_BEFORE', 0))]
+            except (TypeError, ValueError):
+                offsets = [0]
+
+        return sorted(set(offsets), reverse=True)
+
     now = datetime.now()
     send_after_hour = app.config.get('CHECKOUT_REMINDER_SEND_HOUR', 8)
     if now.hour < send_after_hour:
         return
 
-    reminder_window = app.config.get('CHECKOUT_REMINDER_DAYS_BEFORE', 0)
+    reminder_offsets = _stage_offsets()
     today = now.date()
 
     for instrument in app.instrument_model.get_all():
@@ -315,10 +367,12 @@ def _send_due_reminders():
             continue
 
         days_until_due = (due_date - today).days
-        if days_until_due > reminder_window:
+        matching_offsets = [offset for offset in reminder_offsets if days_until_due == offset]
+        if not matching_offsets:
             continue
 
-        reminder_key = due_date.isoformat()
+        stage_offset = matching_offsets[0]
+        reminder_key = f"{due_date.isoformat()}|{stage_offset}"
         if app.return_reminder_tracker.was_sent(instrument.get('uuid'), reminder_key):
             continue
 
@@ -336,7 +390,8 @@ def _send_due_reminders():
             student_email,
             instrument.get('student_name', 'Student'),
             instrument_info,
-            due_date
+            due_date,
+            days_until_due=days_until_due,
         )
 
         if sent:
@@ -352,9 +407,10 @@ def schedule_return_reminders():
         app.logger.error(f"Error while sending return reminders: {e}", exc_info=True)
     finally:
         interval = app.config.get('CHECKOUT_REMINDER_INTERVAL_SECONDS', 3600)
-        return_reminder_timer = threading.Timer(interval, schedule_return_reminders)
-        return_reminder_timer.daemon = True
-        return_reminder_timer.start()
+        with _timer_lock:
+            return_reminder_timer = threading.Timer(interval, schedule_return_reminders)
+            return_reminder_timer.daemon = True
+            return_reminder_timer.start()
 
 
 def start_return_reminder_timer():
@@ -365,10 +421,13 @@ def start_return_reminder_timer():
 
     interval = app.config.get('CHECKOUT_REMINDER_INTERVAL_SECONDS', 3600)
     _send_due_reminders()
-    return_reminder_timer = threading.Timer(interval, schedule_return_reminders)
-    return_reminder_timer.daemon = True
-    return_reminder_timer.start()
-    print(f"[Return Reminders] Started with interval of {interval} seconds")
+    with _timer_lock:
+        if return_reminder_timer and return_reminder_timer.is_alive():
+            return
+        return_reminder_timer = threading.Timer(interval, schedule_return_reminders)
+        return_reminder_timer.daemon = True
+        return_reminder_timer.start()
+    app.logger.info(f"[Return Reminders] Started with interval of {interval} seconds")
 
 # ============================================
 # DAILY ADMIN SUMMARY SCHEDULER
@@ -431,10 +490,13 @@ def start_admin_daily_summary_timer():
 
     interval = max(900, app.config.get('CHECKOUT_REMINDER_INTERVAL_SECONDS', 3600))
     _send_admin_daily_summary_if_due()
-    admin_summary_timer = threading.Timer(interval, schedule_admin_daily_summary)
-    admin_summary_timer.daemon = True
-    admin_summary_timer.start()
-    print(f"[Admin Daily Summary] Started with interval of {interval} seconds")
+    with _timer_lock:
+        if admin_summary_timer and admin_summary_timer.is_alive():
+            return
+        admin_summary_timer = threading.Timer(interval, schedule_admin_daily_summary)
+        admin_summary_timer.daemon = True
+        admin_summary_timer.start()
+    app.logger.info(f"[Admin Daily Summary] Started with interval of {interval} seconds")
 
 # ============================================
 # TEMPLATE FILTERS & CONTEXT PROCESSORS
@@ -467,18 +529,8 @@ def check_user_authentication():
         return None
     
     if 'user' not in session:
-        user = request.cookies.get('user')
-        if user:
-            # Verify user still exists
-            if not app.user_model.exists_by_name(user):
-                response = make_response(redirect(url_for('auth.login')))
-                response.set_cookie('user', '', expires=0)
-                return response
-            # Restore session from cookie
-            session['user'] = user
-            session.permanent = True  # Make session permanent when restoring from cookie
-            app.permanent_session_lifetime = timedelta(days=30)
-        elif request.endpoint not in allowed_routes and not (request.endpoint and request.endpoint.startswith('static')):
+        if request.endpoint not in allowed_routes and not (request.endpoint and request.endpoint.startswith('static')):
+            flash('Please sign in to access that page.', 'info')
             return redirect(url_for('auth.login'))
 
 # ============================================
@@ -544,10 +596,22 @@ def features():
 @app.errorhandler(404)
 def page_not_found(e):
     """Handle 404 errors."""
-    if 'user' in session or request.cookies.get('user'):
+    if 'user' in session:
         return redirect(url_for('admin.dashboard'))
     else:
         return redirect(url_for('index'))
+
+@app.errorhandler(403)
+def forbidden(e):
+    """Handle 403 errors."""
+    app.logger.warning(f"403 Forbidden: {e}")
+    return render_template('403.html', config=app.config), 403
+
+@app.errorhandler(500)
+def internal_server_error(e):
+    """Handle 500 errors."""
+    app.logger.error(f"Internal server error: {e}")
+    return render_template('500.html', config=app.config), 500
 
 # ============================================
 # APPLICATION ENTRY POINT

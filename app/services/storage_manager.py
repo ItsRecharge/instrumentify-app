@@ -8,8 +8,12 @@ import io
 import os
 import re
 import shutil
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from datetime import datetime
 from typing import List, Tuple, Dict
+
+# Shared pool for Drive downloads — keeps web workers free during I/O waits
+_download_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='drive_dl')
 
 from google.oauth2.service_account import Credentials
 from googleapiclient.discovery import build
@@ -126,8 +130,12 @@ class StorageManager:
             'cloud_file_ids': cloud_file_ids,
         }
 
-    def get_form_thumbnail(self, file_id: str) -> Tuple[str, str]:
-        """Return (path, filename) for a Drive thumbnail, downloading if needed."""
+    def get_form_thumbnail(self, file_id: str, timeout: float = 10.0) -> Tuple[str, str]:
+        """Return (path, filename) for a Drive thumbnail, downloading if needed.
+
+        Downloads are dispatched to a shared thread pool so this method blocks
+        the caller for at most `timeout` seconds instead of an unbounded wait.
+        """
         thumb_name = f"form_{file_id}.jpg"
         thumb_path = os.path.join(self.compressed_dir, thumb_name)
 
@@ -137,7 +145,20 @@ class StorageManager:
         temp_full = os.path.join(self.full_dir, f"form_{file_id}.download")
         os.makedirs(os.path.dirname(temp_full), exist_ok=True)
 
-        if not self.download_from_drive(file_id, temp_full):
+        future = _download_pool.submit(self.download_from_drive, file_id, temp_full)
+        try:
+            success = future.result(timeout=timeout)
+        except FuturesTimeoutError:
+            self.app.logger.warning(f"Drive download timed out ({timeout}s) for {file_id}")
+            future.cancel()
+            try:
+                if os.path.exists(temp_full):
+                    os.remove(temp_full)
+            except Exception:
+                pass
+            return '', ''
+
+        if not success:
             return '', ''
 
         try:

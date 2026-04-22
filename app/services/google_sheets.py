@@ -1,7 +1,36 @@
 """Google Sheets integration service."""
 
 import csv
+import random
 import time
+from app.utils.file_ops import locked_file_path
+
+
+def _sheets_retry(func, max_attempts=3, base_delay=1.0):
+    """Call func(), retrying up to max_attempts times on quota / transient errors."""
+    last_exc = None
+    for attempt in range(max_attempts):
+        try:
+            return func()
+        except Exception as e:
+            err_str = str(e)
+            retryable = (
+                '429' in err_str
+                or '500' in err_str
+                or '503' in err_str
+                or 'quota' in err_str.lower()
+                or 'rate' in err_str.lower()
+                or 'timeout' in err_str.lower()
+                or 'service unavailable' in err_str.lower()
+            )
+            if retryable and attempt < max_attempts - 1:
+                delay = base_delay * (2 ** attempt) + random.uniform(0, 0.5)
+                time.sleep(delay)
+                last_exc = e
+                continue
+            raise
+    if last_exc:
+        raise last_exc
 
 
 class GoogleSheetsService:
@@ -18,40 +47,54 @@ class GoogleSheetsService:
         self.instruments_csv = instruments_csv
         # Simple in-memory cache for form responses to avoid repeated Sheets reads
         self._requests_cache = {}
+        # Cached gspread client — avoids re-authenticating on every API call
+        self._gspread_client = None
     
+    def _get_gspread_client(self):
+        """Return a cached gspread client, creating one if not yet initialized."""
+        if self._gspread_client is not None:
+            return self._gspread_client
+        import gspread
+        from google.oauth2.service_account import Credentials
+        scopes = ["https://www.googleapis.com/auth/spreadsheets"]
+        creds = Credentials.from_service_account_file(
+            self.config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', self.credentials_file),
+            scopes=scopes,
+        )
+        self._gspread_client = gspread.authorize(creds)
+        return self._gspread_client
+
     def push_instruments(self):
         """Push instruments CSV to Google Sheets backup."""
         config = self.config
         if not config.get('GOOGLE_SHEETS_ENABLED', False):
             return False
-        
+
         try:
-            import gspread
-            from google.oauth2.service_account import Credentials
-            
-            scopes = ["https://www.googleapis.com/auth/spreadsheets"]
-            creds = Credentials.from_service_account_file(
-                config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', self.credentials_file),
-                scopes=scopes
-            )
-            client = gspread.authorize(creds)
-            sheet = client.open_by_key(config.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', self.backup_spreadsheet_id))
-            ws = sheet.worksheet(config.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', self.backup_worksheet_name))
-            
-            # Read CSV and convert to list of lists
+            client = self._get_gspread_client()
+
+            def _open():
+                sheet = client.open_by_key(config.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', self.backup_spreadsheet_id))
+                return sheet.worksheet(config.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', self.backup_worksheet_name))
+
+            ws = _sheets_retry(_open)
+
             rows = []
-            with open(self.instruments_csv, 'r', encoding='utf-8') as f:
-                reader = csv.reader(f)
-                rows = list(reader)
-            
-            # Clear and write
-            ws.clear()
+            with locked_file_path(self.instruments_csv):
+                with open(self.instruments_csv, 'r', encoding='utf-8') as f:
+                    reader = csv.reader(f)
+                    rows = list(reader)
+
+            _sheets_retry(ws.clear)
             if rows:
-                ws.update('A1', rows)
-            
+                _sheets_retry(lambda: ws.update('A1', rows))
+
             print("✓ Instruments pushed to Google Sheets")
             return True
         except Exception as e:
+            # Invalidate cached client on auth errors so it's refreshed next call
+            if 'invalid_grant' in str(e).lower() or '401' in str(e):
+                self._gspread_client = None
             print(f"✗ Error pushing to Google Sheets: {e}")
             return False
     
@@ -60,31 +103,27 @@ class GoogleSheetsService:
         config = self.config
         if not config.get('GOOGLE_SHEETS_ENABLED', False):
             return False
-        
+
         try:
-            import gspread
-            from google.oauth2.service_account import Credentials
-            
-            scopes = ["https://www.googleapis.com/auth/spreadsheets"]
-            creds = Credentials.from_service_account_file(
-                config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', self.credentials_file),
-                scopes=scopes
-            )
-            client = gspread.authorize(creds)
-            sheet = client.open_by_key(config.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', self.backup_spreadsheet_id))
-            ws = sheet.worksheet(config.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', self.backup_worksheet_name))
-            
-            # Get all values
-            all_values = ws.get_all_values()
-            
-            # Write back to CSV
-            with open(self.instruments_csv, 'w', newline='', encoding='utf-8') as f:
-                writer = csv.writer(f)
-                writer.writerows(all_values)
-            
+            client = self._get_gspread_client()
+
+            def _open():
+                sheet = client.open_by_key(config.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', self.backup_spreadsheet_id))
+                return sheet.worksheet(config.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', self.backup_worksheet_name))
+
+            ws = _sheets_retry(_open)
+            all_values = _sheets_retry(ws.get_all_values)
+
+            with locked_file_path(self.instruments_csv):
+                with open(self.instruments_csv, 'w', newline='', encoding='utf-8') as f:
+                    writer = csv.writer(f)
+                    writer.writerows(all_values)
+
             print("✓ Instruments restored from Google Sheets")
             return True
         except Exception as e:
+            if 'invalid_grant' in str(e).lower() or '401' in str(e):
+                self._gspread_client = None
             print(f"✗ Error pulling from Google Sheets: {e}")
             return False
     
@@ -124,19 +163,14 @@ class GoogleSheetsService:
                 return cached
         
         try:
-            import gspread
-            from google.oauth2.service_account import Credentials
-            
-            scopes = ["https://www.googleapis.com/auth/spreadsheets"]
-            creds = Credentials.from_service_account_file(
-                config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', self.credentials_file),
-                scopes=scopes
-            )
-            client = gspread.authorize(creds)
-            sheet = client.open_by_key(config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
-            ws = sheet.worksheet(config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', self.forms_worksheet_name))
-            
-            all_values = ws.get_all_values()
+            client = self._get_gspread_client()
+
+            def _open_forms():
+                sheet = client.open_by_key(config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
+                return sheet.worksheet(config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', self.forms_worksheet_name))
+
+            ws = _sheets_retry(_open_forms)
+            all_values = _sheets_retry(ws.get_all_values)
             if not all_values:
                 return []
             
@@ -184,6 +218,8 @@ class GoogleSheetsService:
                 self._requests_cache[cache_key] = (time.time(), requests)
             return requests
         except Exception as e:
+            if 'invalid_grant' in str(e).lower() or '401' in str(e):
+                self._gspread_client = None
             print(f"✗ Error fetching checkout requests: {e}")
             return []
     
@@ -194,21 +230,16 @@ class GoogleSheetsService:
             return None
         
         try:
-            import gspread
-            from google.oauth2.service_account import Credentials
-            
-            scopes = ["https://www.googleapis.com/auth/spreadsheets"]
-            creds = Credentials.from_service_account_file(
-                config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', self.credentials_file),
-                scopes=scopes
-            )
-            client = gspread.authorize(creds)
-            sheet = client.open_by_key(config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
-            ws = sheet.worksheet(config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', self.forms_worksheet_name))
-            
-            header = ws.row_values(1)
-            row_values = ws.row_values(row_number)
-            
+            client = self._get_gspread_client()
+
+            def _open_forms():
+                sheet = client.open_by_key(config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
+                return sheet.worksheet(config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', self.forms_worksheet_name))
+
+            ws = _sheets_retry(_open_forms)
+            header = _sheets_retry(lambda: ws.row_values(1))
+            row_values = _sheets_retry(lambda: ws.row_values(row_number))
+
             if not row_values:
                 return None
             
@@ -227,6 +258,8 @@ class GoogleSheetsService:
             mapped['row_number'] = row_number
             return mapped
         except Exception as e:
+            if 'invalid_grant' in str(e).lower() or '401' in str(e):
+                self._gspread_client = None
             print(f"✗ Error fetching checkout row {row_number}: {e}")
             return None
     

@@ -23,7 +23,7 @@ def dashboard_stats():
                 current_app.instrument_model,
                 include_processed=False,
                 use_cache=True,
-                cache_ttl=60,
+                cache_ttl=300,
             )
             pending_requests = len(requests)
 
@@ -79,8 +79,8 @@ def instrument_metrics(uuid_code):
                     time_since_checkout = f"{delta.seconds // 3600} hours ago"
                 else:
                     time_since_checkout = "Today"
-            except Exception:
-                pass
+            except Exception as e:
+                current_app.logger.warning(f"Could not parse checkout date '{last_checkout}': {e}")
 
         return jsonify({
             'enabled': True,
@@ -99,14 +99,26 @@ def serve_thumbnail(filename):
     if 'user' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
 
-    if '..' in filename or filename.startswith('/'):
+    if '..' in filename or filename.startswith('/') or filename.startswith('\\'):
         return jsonify({'error': 'Access Denied'}), 403
 
     try:
         filename = os.path.basename(filename)
-        image_path = os.path.join(current_app.config['UPLOAD_FOLDER'], 'compressed', filename)
-        if not os.path.exists(image_path):
+        if not filename:
+            return jsonify({'error': 'Invalid filename'}), 400
+
+        compressed_dir = os.path.realpath(os.path.join(current_app.config['UPLOAD_FOLDER'], 'compressed'))
+        image_path = os.path.realpath(os.path.join(compressed_dir, filename))
+
+        try:
+            if os.path.commonpath([compressed_dir, image_path]) != compressed_dir:
+                return jsonify({'error': 'Access Denied'}), 403
+        except ValueError:
+            return jsonify({'error': 'Access Denied'}), 403
+
+        if not os.path.isfile(image_path):
             return jsonify({'error': 'Image not found'}), 404
+
         return send_file(image_path, mimetype='image/jpeg')
     except Exception as e:
         current_app.logger.error(f"Error serving thumbnail: {e}")

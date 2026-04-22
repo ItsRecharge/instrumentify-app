@@ -3,401 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{% block title %}Admin Dashboard - {{ config.APP_NAME }}{% endblock %}</title>
     <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <style>
-        :root {
-            --primary-dark: #0f3d47;
-            --primary: #1a5f6f;
-            --primary-light: #2d8fa3;
-            --accent: #f0ad4e;
-            --sidebar-width: 260px;
-        }
-
-        body {
-            font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
-            background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
-        }
-
-        /* Sidebar */
-        .sidebar {
-            position: fixed;
-            top: 0;
-            left: 0;
-            height: 100vh;
-            width: var(--sidebar-width);
-            background: linear-gradient(180deg, var(--primary-dark) 0%, var(--primary) 100%);
-            color: white;
-            overflow-y: auto;
-            z-index: 1000;
-            transition: transform 0.3s ease;
-            box-shadow: 2px 0 8px rgba(0, 0, 0, 0.15);
-        }
-
-        .sidebar-header {
-            padding: 1.5rem 1.25rem;
-            border-bottom: 2px solid var(--accent);
-        }
-
-        .sidebar-brand {
-            font-size: 1.3rem;
-            font-weight: 700;
-            color: white;
-            text-decoration: none;
-            display: block;
-            letter-spacing: -0.5px;
-        }
-
-        .sidebar-subtitle {
-            font-size: 0.8rem;
-            opacity: 0.85;
-            margin-top: 0.3rem;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-
-        .sidebar-footer {
-            padding: 1rem 1.25rem;
-            border-top: 1px solid rgba(255, 255, 255, 0.2);
-            font-size: 0.75rem;
-            opacity: 0.7;
-            text-align: center;
-        }
-
-        .sidebar-menu {
-            padding: 1rem 0;
-        }
-
-        .sidebar-menu-item {
-            padding: 0.85rem 1.25rem;
-            color: rgba(255, 255, 255, 0.85);
-            text-decoration: none;
-            display: flex;
-            align-items: center;
-            transition: all 0.3s ease;
-            border-left: 3px solid transparent;
-        }
-
-        .sidebar-menu-item:hover {
-            background: rgba(255, 255, 255, 0.1);
-            color: white;
-            text-decoration: none;
-            border-left-color: var(--accent);
-            padding-left: 1.5rem;
-        }
-
-        .sidebar-menu-item.active {
-            background: rgba(255, 255, 255, 0.15);
-            color: white;
-            border-left-color: var(--accent);
-            font-weight: 600;
-        }
-
-        .sidebar-menu-item i {
-            width: 30px;
-            font-size: 1rem;
-            color: var(--accent);
-        }
-
-        .sidebar-menu-item.active i {
-            color: white;
-        }
-
-        .sidebar-divider {
-            border-top: 1px solid rgba(255, 255, 255, 0.1);
-            margin: 0.75rem 0;
-        }
-
-        .sidebar-footer {
-            padding: 1rem 1.25rem;
-            border-top: 1px solid rgba(255, 255, 255, 0.2);
-            font-size: 0.7rem;
-            color: rgba(255, 255, 255, 0.5);
-            text-align: center;
-            margin-top: auto;
-        }
-
-        .sidebar-footer i {
-            font-size: 0.65rem;
-            margin-right: 0.25rem;
-        }
-
-        /* Top Bar */
-        .top-bar {
-            position: fixed;
-            top: 0;
-            left: var(--sidebar-width);
-            right: 0;
-            height: 70px;
-            background: white;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-            z-index: 999;
-            display: flex;
-            align-items: center;
-            justify-content: flex-end;
-            padding: 0 2rem;
-        }
-
-        /* Main Content */
-        .main-content {
-            margin-left: var(--sidebar-width);
-            margin-top: 70px;
-            min-height: calc(100vh - 70px);
-            padding: 2rem;
-        }
-
-        /* Mobile */
-        @media (max-width: 768px) {
-            .sidebar {
-                transform: translateX(-100%);
-            }
-
-            .sidebar.mobile-show {
-                transform: translateX(0);
-            }
-
-            .top-bar {
-                left: 0;
-                padding: 0 1rem;
-            }
-
-            .main-content {
-                margin-left: 0;
-                padding: 1.5rem 1rem;
-            }
-
-            .mobile-menu-toggle {
-                display: block !important;
-            }
-        }
-
-        .mobile-menu-toggle {
-            display: none;
-            position: fixed;
-            bottom: 20px;
-            right: 20px;
-            width: 60px;
-            height: 60px;
-            border-radius: 50%;
-            background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
-            color: white;
-            border: none;
-            box-shadow: var(--shadow-lg);
-            z-index: 999;
-            font-size: 1.5rem;
-            transition: all 0.3s ease;
-        }
-
-        .mobile-menu-toggle:hover {
-            transform: scale(1.1);
-        }
-
-        /* Utility Classes */
-        .stat-card {
-            background: white;
-            border-radius: 12px;
-            padding: 1.5rem;
-            margin-bottom: 1.5rem;
-            box-shadow: var(--shadow-sm);
-            transition: all 0.3s ease;
-        }
-
-        .stat-card:hover {
-            transform: translateY(-4px);
-            box-shadow: var(--shadow-md);
-        }
-
-        .stat-card h3 {
-            color: var(--primary-dark);
-            font-weight: 700;
-            margin: 0;
-        }
-
-        .stat-card p {
-            color: #444;
-            margin: 0.5rem 0 0 0;
-            font-size: 0.9rem;
-        }
-
-        .stat-number {
-            font-size: 2rem;
-        }
-
-        .section-title {
-            color: var(--primary-dark);
-            font-weight: 700;
-            font-size: 1.3rem;
-            margin-bottom: 1.5rem;
-        }
-
-        .action-btn {
-            display: block;
-            padding: 1.25rem;
-            border-radius: 10px;
-            text-align: center;
-            text-decoration: none;
-            transition: all 0.3s ease;
-            font-weight: 600;
-            color: white;
-        }
-
-        .action-btn:hover {
-            transform: translateY(-3px);
-            text-decoration: none;
-            color: white;
-        }
-
-        .action-btn i {
-            display: block;
-            font-size: 1.8rem;
-            margin-bottom: 0.5rem;
-        }
-
-        .action-primary {
-            background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
-        }
-
-        .action-primary:hover {
-            box-shadow: 0 8px 20px rgba(26, 95, 111, 0.3);
-        }
-
-        .action-success {
-            background: linear-gradient(135deg, #5cb85c 0%, #4cae4c 100%);
-        }
-
-        .action-success:hover {
-            box-shadow: 0 8px 20px rgba(92, 184, 92, 0.3);
-        }
-
-        .action-danger {
-            background: linear-gradient(135deg, #d9534f 0%, #c9302c 100%);
-        }
-
-        .action-danger:hover {
-            box-shadow: 0 8px 20px rgba(217, 83, 79, 0.3);
-        }
-
-        .action-warning {
-            background: linear-gradient(135deg, #f0ad4e 0%, #ec971f 100%);
-        }
-
-        .action-warning:hover {
-            box-shadow: 0 8px 20px rgba(240, 173, 78, 0.3);
-        }
-
-        .action-info {
-            background: linear-gradient(135deg, #5bc0de 0%, #46b8da 100%);
-        }
-
-        .action-info:hover {
-            box-shadow: 0 8px 20px rgba(91, 192, 222, 0.3);
-        }
-
-        .action-secondary {
-            background: linear-gradient(135deg, #6c757d 0%, #5a6268 100%);
-        }
-
-        .action-secondary:hover {
-            box-shadow: 0 8px 20px rgba(108, 117, 125, 0.3);
-        }
-
-        /* User Menu Dropdown */
-        .user-menu-wrapper {
-            position: relative;
-        }
-
-        .user-menu-toggle {
-            width: 50px;
-            height: 50px;
-            border-radius: 50%;
-            background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
-            color: white;
-            border: none;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-            cursor: pointer;
-            transition: all 0.3s ease;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.3rem;
-        }
-
-        .user-menu-toggle:hover {
-            transform: scale(1.05);
-            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
-        }
-
-        .user-menu-dropdown {
-            position: absolute;
-            top: 60px;
-            right: 0;
-            min-width: 200px;
-            background: white;
-            border-radius: 10px;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
-            opacity: 0;
-            visibility: hidden;
-            transform: translateY(-10px);
-            transition: all 0.3s ease;
-        }
-
-        .user-menu-dropdown.show {
-            opacity: 1;
-            visibility: visible;
-            transform: translateY(0);
-        }
-
-        .user-menu-item {
-            padding: 0.75rem 1.25rem;
-            color: #222;
-            text-decoration: none;
-            display: flex;
-            align-items: center;
-            transition: all 0.2s ease;
-            border-bottom: 1px solid #e8e8e8;
-        }
-
-        .user-menu-item:first-child {
-            border-radius: 10px 10px 0 0;
-        }
-
-        .user-menu-item:last-child {
-            border-radius: 0 0 10px 10px;
-            border-bottom: none;
-        }
-
-        .user-menu-item:hover {
-            background: #f8f9fa;
-            color: var(--primary);
-            text-decoration: none;
-        }
-
-        .user-menu-item i {
-            width: 25px;
-            font-size: 1rem;
-            margin-right: 0.5rem;
-            color: var(--primary);
-        }
-
-        .user-menu-item.danger:hover {
-            background: #fff5f5;
-            color: #c9302c;
-        }
-
-        .user-menu-item.danger i {
-            color: #c9302c;
-        }
-
-        @media (max-width: 768px) {
-            .user-menu-toggle {
-                width: 45px;
-                height: 45px;
-                font-size: 1.1rem;
-            }
-        }
-    </style>
     {% block extra_css %}{% endblock %}
 </head>
 <body>
@@ -439,33 +49,36 @@
     <div class="top-bar">
         <!-- User Menu -->
         <div class="user-menu-wrapper">
-        <button class="user-menu-toggle" id="userMenuToggle">
-            <i class="fas fa-user"></i>
-        </button>
-        <div class="user-menu-dropdown" id="userMenuDropdown">
-            <a href="/admin/settings" class="user-menu-item">
-                <i class="fas fa-cog"></i> Settings
-            </a>
-            <a href="/admin/user-management" class="user-menu-item">
-                <i class="fas fa-users"></i> Users
-            </a>
-            {% if config.GOOGLE_SHEETS_ENABLED %}
-            <a href="/backup_to_sheets" class="user-menu-item" onclick="return confirm('Backup all instruments to Google Sheets?');">
-                <i class="fas fa-cloud-upload-alt"></i> Backup
-            </a>
-            <a href="/restore_from_sheets" class="user-menu-item" onclick="return confirm('⚠️ This will REPLACE all local data with data from Google Sheets. Continue?');">
-                <i class="fas fa-cloud-download-alt"></i> Restore
-            </a>
-            {% endif %}
-            <a href="/" class="user-menu-item" target="_blank">
-                <i class="fas fa-external-link-alt"></i> Public Site
-            </a>
-            <a href="/logout" class="user-menu-item danger">
-                <i class="fas fa-sign-out-alt"></i> Logout
-            </a>
+            <button class="user-menu-toggle" id="userMenuToggle" aria-label="Open user menu">
+                <i class="fas fa-user"></i>
+            </button>
+            <div class="user-menu-dropdown" id="userMenuDropdown">
+                <a href="/admin/settings" class="user-menu-item">
+                    <i class="fas fa-cog"></i> Settings
+                </a>
+                <a href="/admin/user-management" class="user-menu-item">
+                    <i class="fas fa-users"></i> Users
+                </a>
+                {% if config.GOOGLE_SHEETS_ENABLED %}
+                <a href="/backup_to_sheets" class="user-menu-item" onclick="return confirm('Backup all instruments to Google Sheets?');">
+                    <i class="fas fa-cloud-upload-alt"></i> Backup
+                </a>
+                <a href="/restore_from_sheets" class="user-menu-item" onclick="return confirm('This will replace local data with data from Google Sheets. Continue?');">
+                    <i class="fas fa-cloud-download-alt"></i> Restore
+                </a>
+                {% endif %}
+                <a href="/" class="user-menu-item" target="_blank" rel="noopener">
+                    <i class="fas fa-external-link-alt"></i> Public Site
+                </a>
+                <a href="{{ url_for('auth.logout') }}" class="user-menu-item danger">
+                    <i class="fas fa-sign-out-alt"></i> Logout
+                </a>
+            </div>
         </div>
     </div>
-    </div>
+
+    <!-- Mobile Sidebar Backdrop -->
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
     <!-- Mobile Menu Toggle -->
     <button class="mobile-menu-toggle" id="mobileMenuToggle">
@@ -473,7 +86,7 @@
     </button>
 
     <!-- Main Content -->
-    <div class="main-content">
+    <div class="main-content reveal-in">
         {% block content %}{% endblock %}
     </div>
 
@@ -481,79 +94,81 @@
     <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.5.4/dist/umd/popper.min.js"></script>
     <script src="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
     <script>
-        // Mobile menu toggle
-        $('#mobileMenuToggle').on('click', function() {
-            $('#sidebar').toggleClass('mobile-show');
-        });
-
-        // Close sidebar when clicking outside on mobile
-        $(document).on('click', function(e) {
-            if ($(window).width() <= 768) {
-                if (!$(e.target).closest('.sidebar, .mobile-menu-toggle').length) {
-                    $('#sidebar').removeClass('mobile-show');
-                }
-            }
-        });
-
-        // Confirmation dialogs for delete actions
+        // Generic confirmation helper for delete actions.
         function confirmDelete(itemType, itemName) {
-            return confirm(`⚠️ Are you sure you want to delete this ${itemType}?\n\n${itemName || ''}\n\nThis action cannot be undone.`);
+            return confirm(`Are you sure you want to delete this ${itemType}?\n\n${itemName || ''}\n\nThis action cannot be undone.`);
         }
 
-        // User Menu Toggle
+        // Mobile sidebar toggle.
+        $('#mobileMenuToggle').on('click', function() {
+            $('#sidebar').toggleClass('mobile-show');
+            $('#sidebarBackdrop').toggleClass('show');
+        });
+
+        // User menu toggle.
         $('#userMenuToggle').on('click', function(e) {
             e.stopPropagation();
             $('#userMenuDropdown').toggleClass('show');
         });
 
-        // Close user menu when clicking outside
+        // Close menus when clicking outside.
         $(document).on('click', function(e) {
+            if ($(window).width() <= 991) {
+                if (!$(e.target).closest('.sidebar, .mobile-menu-toggle').length) {
+                    $('#sidebar').removeClass('mobile-show');
+                    $('#sidebarBackdrop').removeClass('show');
+                }
+            }
+
             if (!$(e.target).closest('.user-menu-wrapper').length) {
                 $('#userMenuDropdown').removeClass('show');
             }
         });
 
-        // Add confirmation dialogs for delete actions
+        // Close sidebar when backdrop is clicked directly.
+        $('#sidebarBackdrop').on('click', function() {
+            $('#sidebar').removeClass('mobile-show');
+            $('#sidebarBackdrop').removeClass('show');
+        });
+
+        // Add confirmation dialogs for delete actions.
         $(document).ready(function() {
             $('form[action*="delete"]').on('submit', function(e) {
                 var itemType = 'item';
                 var itemName = '';
-                
-                // Try to detect item type from URL
+
                 if (this.action.includes('delete-instrument') || this.action.includes('delete_instrument')) {
                     itemType = 'instrument';
-                    // Try to find instrument brand/type nearby
                     var card = $(this).closest('.card, .instrument-card');
                     if (card.length) {
                         itemName = card.find('.card-title, h5, h3').first().text().trim();
                     }
                 }
-                
+
                 if (!confirmDelete(itemType, itemName)) {
                     e.preventDefault();
                     return false;
                 }
             });
 
-            // Activity metrics loading for instruments
+            // Activity metrics loading for instrument cards.
             $('.instrument-metrics-container').each(function() {
                 var uuid = $(this).data('uuid');
                 var container = $(this);
-                
+
                 $.get('/api/instrument-metrics/' + uuid, function(data) {
                     if (data.enabled) {
-                        var metricsHtml = '<div class="activity-metrics" style="margin-top: 10px; padding: 8px; background: #f8f9fa; border-radius: 5px; font-size: 0.85rem;">';
-                        metricsHtml += '<strong><i class="fas fa-chart-line"></i> Activity:</strong> ';
-                        metricsHtml += '<span class="badge badge-info">' + data.checkout_count + ' checkouts</span>';
+                        var $div = $('<div class="activity-metrics mt-2 p-2 rounded">');
+                        var $label = $('<strong>').html('<i class="fas fa-chart-line"></i> Activity: ');
+                        var $badge = $('<span class="badge badge-info">').text(data.checkout_count + ' checkouts');
+                        $div.append($label).append($badge);
                         if (data.time_since_checkout) {
-                            metricsHtml += ' <span class="text-muted">Last: ' + data.time_since_checkout + '</span>';
+                            var $muted = $('<span class="text-muted">').text(' Last: ' + data.time_since_checkout);
+                            $div.append($muted);
                         }
-                        metricsHtml += '</div>';
-                        container.html(metricsHtml);
+                        container.empty().append($div);
                     }
-                }).fail(function() {
-                    // Silently fail if metrics unavailable
-                });
+                }).fail(function() {});
             });
         });
     </script>

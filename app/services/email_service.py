@@ -4,14 +4,19 @@ import csv
 import logging
 import os
 import smtplib
-from datetime import datetime
+import time
+from datetime import datetime, date
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from app.utils.file_ops import locked_file_path, atomic_write_csv, atomic_write_lines
+
+# Warn when this many emails have been sent today (Gmail free limit ~500/day)
+_DAILY_SEND_WARN_THRESHOLD = 400
 
 
 class EmailService:
     """Handle email notifications for checkout requests."""
-    
+
     def __init__(self, config, app_name):
         # Keep a live reference to app.config so runtime toggle changes are respected
         self.config = config
@@ -22,6 +27,51 @@ class EmailService:
         self.app_name = app_name
         self.app_url = config.get('APP_URL', 'https://your-domain.com')
         self.logger = logging.getLogger('email')
+        # {date_iso: count} — tracks emails sent today for rate-limit warnings
+        self._daily_counts: dict = {}
+
+    def _track_send(self) -> int:
+        """Increment today's send count and warn if approaching the daily limit."""
+        today = date.today().isoformat()
+        count = self._daily_counts.get(today, 0) + 1
+        self._daily_counts = {today: count}  # Drop stale dates
+        if count >= _DAILY_SEND_WARN_THRESHOLD:
+            self.logger.warning(
+                f"Daily SMTP send count is {count} — approaching the ~500/day Gmail limit. "
+                "Consider switching to a transactional email provider."
+            )
+        return count
+
+    def _send_message_with_retry(self, msg, max_attempts: int = 2) -> bool:
+        """Send msg via SMTP, retrying once on transient connection errors."""
+        last_exc = None
+        for attempt in range(max_attempts):
+            try:
+                with smtplib.SMTP(self.host, self.port, timeout=30) as server:
+                    server.starttls()
+                    server.login(self.address, self.password)
+                    server.send_message(msg)
+                self._track_send()
+                return True
+            except smtplib.SMTPRecipientsRefused as e:
+                # Hard bounce — don't retry, log the bad addresses
+                self.logger.warning(f"Hard bounce — recipients refused: {list(e.recipients.keys())}")
+                raise
+            except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, ConnectionError) as e:
+                last_exc = e
+                if attempt < max_attempts - 1:
+                    time.sleep(2 ** attempt)
+                    continue
+            except smtplib.SMTPResponseException as e:
+                # 4xx = transient, 5xx = permanent
+                if e.smtp_code and e.smtp_code < 500 and attempt < max_attempts - 1:
+                    last_exc = e
+                    time.sleep(2 ** attempt)
+                    continue
+                raise
+        if last_exc:
+            raise last_exc
+        return False
     
     def _get_admin_email_html(self, student_name, student_id, grad_year, checkout_term, 
                               instrument_brand, instrument_type, uuid):
@@ -199,15 +249,15 @@ class EmailService:
                 </div>
             </div>
             
-            <div class="button-container">
-                <a href="{self.app_url}/admin/dashboard" class="cta-button">Review Request in Dashboard</a>
+            <div style="text-align:center;margin-top:20px;">
+                <a href="{self.app_url}/admin/dashboard" style="display:inline-block;background-color:#667eea;background:linear-gradient(135deg,#667eea,#764ba2);color:#ffffff;padding:14px 32px;text-decoration:none;border-radius:6px;font-weight:600;font-size:14px;">Review Request in Dashboard</a>
             </div>
         </div>
-        
+
         <div class="footer">
             <p><strong>{self.app_name}</strong></p>
             <p>This is an automated notification. Please do not reply to this email.</p>
-            <p style="margin-top: 8px; font-size: 11px; opacity: 0.7;"><i class="fas fa-code"></i> Developed by Neel Bansal</p>
+            <p style="margin-top:8px;font-size:11px;color:rgba(0,0,0,0.45);">&lt;/&gt; Developed by Neel Bansal</p>
         </div>
     </div>
 </body>
@@ -279,24 +329,12 @@ This is an automated notification from {self.app_name}.
             msg.attach(MIMEText(plain_text, 'plain'))
             msg.attach(MIMEText(html_body, 'html'))
             
-            # Send email
-            self.logger.info(f"Connecting to SMTP server: {self.host}:{self.port}")
-            
-            with smtplib.SMTP(self.host, self.port, timeout=30) as server:
-                self.logger.debug("SMTP connection established")
-                server.starttls()
-                self.logger.debug("TLS encryption enabled")
-                
-                server.login(self.address, self.password)
-                self.logger.info("SMTP authentication successful!")
-                
-                server.send_message(msg)
-                self.logger.info("Message sent successfully!")
-            
+            self.logger.info(f"Sending admin notification via {self.host}:{self.port}")
+            self._send_message_with_retry(msg)
             self.logger.info(f"✓ Email notification sent to {len(admin_emails)} admin(s)")
             self.logger.info("="*60)
             return True
-        
+
         except Exception as e:
             self.logger.error("="*60)
             self.logger.error("FAILED TO SEND ADMIN NOTIFICATION")
@@ -382,10 +420,11 @@ This is an automated notification from {self.app_name}.
                     {rows_html}
                 </tbody>
             </table>
-            <a class=\"cta\" href=\"{self.app_url}/admin/dashboard\">Open Dashboard</a>
+            <a href=\"{self.app_url}/admin/dashboard\" style=\"display:inline-block;margin-top:14px;padding:12px 18px;background-color:#2563eb;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;\">Open Dashboard</a>
         </div>
         <div class=\"footer\">
             <p><strong>{self.app_name}</strong> · Automated summary notification</p>
+            <p style=\"margin-top:8px;font-size:11px;color:rgba(0,0,0,0.45);\">&lt;/&gt; Developed by Neel Bansal</p>
         </div>
     </div>
 </body>
@@ -413,12 +452,7 @@ This is an automated notification from {self.app_name}.
             msg.attach(MIMEText(plain_text, 'plain'))
             msg.attach(MIMEText(html_body, 'html'))
 
-            self.logger.info(f"Connecting to SMTP server for daily summary: {self.host}:{self.port}")
-            with smtplib.SMTP(self.host, self.port, timeout=30) as server:
-                server.starttls()
-                server.login(self.address, self.password)
-                server.send_message(msg)
-
+            self._send_message_with_retry(msg)
             self.logger.info(f"✓ Daily summary sent to {len(admin_emails)} admin(s)")
             return True
         except Exception as e:
@@ -580,13 +614,13 @@ This is an automated notification from {self.app_name}.
         <div class="footer">
             <p><strong>{self.app_name}</strong></p>
             <p>This is an automated notification. Please do not reply to this email.</p>
-            <p style="margin-top: 8px; font-size: 11px; opacity: 0.7;"><i class="fas fa-code"></i> Developed by Neel Bansal</p>
+            <p style="margin-top:8px;font-size:11px;color:rgba(0,0,0,0.45);">&lt;/&gt; Developed by Neel Bansal</p>
         </div>
     </div>
 </body>
 </html>
 """
-    
+
     def send_student_notification(self, student_email, student_name, instrument_info, status, reason=''):
         """Send email to student about checkout request status."""
         if not self.config.get('EMAIL_ENABLED', False):
@@ -665,23 +699,12 @@ Thank you,
             msg.attach(MIMEText(html_body, 'html'))
             
             
-            self.logger.info(f"Connecting to SMTP server: {self.host}:{self.port}")
-            
-            with smtplib.SMTP(self.host, self.port, timeout=30) as server:
-                self.logger.debug("SMTP connection established")
-                server.starttls()
-                self.logger.debug("TLS encryption enabled")
-                
-                server.login(self.address, self.password)
-                self.logger.info("SMTP authentication successful!")
-                
-                server.send_message(msg)
-                self.logger.info("Message sent successfully!")
-            
+            self.logger.info(f"Sending student notification to {student_email} ({status})")
+            self._send_message_with_retry(msg)
             self.logger.info(f"✓ Student notification sent to {student_email} ({status})")
             self.logger.info("="*60)
             return True
-        
+
         except Exception as e:
             self.logger.error("="*60)
             self.logger.error("FAILED TO SEND STUDENT NOTIFICATION")
@@ -691,9 +714,24 @@ Thank you,
             self.logger.error("="*60, exc_info=True)
             return False
 
-    def _get_return_reminder_html(self, student_name, instrument_brand, instrument_type, uuid, due_date):
+    def _get_return_reminder_html(self, student_name, instrument_brand, instrument_type, uuid, due_date, days_until_due=None):
         """Generate HTML for return reminder emails."""
         due_display = due_date.strftime('%B %d, %Y')
+
+        if days_until_due is None:
+            status_text = f"Due by {due_display}"
+            intro_text = f"This is a friendly reminder to return your checked-out instrument by <strong>{due_display}</strong>."
+        elif days_until_due > 0:
+            status_text = f"Due in {days_until_due} day(s)"
+            intro_text = f"Your checked-out instrument is due in <strong>{days_until_due} day(s)</strong> on <strong>{due_display}</strong>."
+        elif days_until_due == 0:
+            status_text = "Due today"
+            intro_text = f"Your checked-out instrument is <strong>due today</strong> ({due_display})."
+        else:
+            overdue_days = abs(days_until_due)
+            status_text = f"Overdue by {overdue_days} day(s)"
+            intro_text = f"Your checked-out instrument is <strong>overdue by {overdue_days} day(s)</strong> (due date: <strong>{due_display}</strong>)."
+
         return f"""
 <!DOCTYPE html>
 <html lang="en">
@@ -806,11 +844,11 @@ Thank you,
     <div class="email-container">
         <div class="header">
             <h1>📅 Return Reminder</h1>
-            <div class="status-badge">Due by {due_display}</div>
+            <div class="status-badge">{status_text}</div>
         </div>
         <div class="content">
             <p>Hello {student_name},</p>
-            <p>This is a friendly reminder to return your checked-out instrument by <strong>{due_display}</strong>.</p>
+            <p>{intro_text}</p>
             <div class="divider"></div>
             <div class="info-grid">
                 <div class="info-row">
@@ -827,19 +865,20 @@ Thank you,
                 </div>
             </div>
             <div class="button-container">
-                <a href="{self.app_url}/admin/dashboard" class="cta-button">View Details</a>
+                <a href="{self.app_url}/admin/dashboard" style="display:inline-block;background-color:#2563eb;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#ffffff;padding:12px 28px;text-decoration:none;border-radius:6px;font-weight:600;font-size:14px;">View Details</a>
             </div>
         </div>
         <div class="footer">
             <p><strong>{self.app_name}</strong></p>
             <p>This is an automated reminder. Please do not reply to this email.</p>
+            <p style="margin-top:8px;font-size:11px;color:rgba(0,0,0,0.45);">&lt;/&gt; Developed by Neel Bansal</p>
         </div>
     </div>
 </body>
 </html>
 """
 
-    def send_return_reminder(self, student_email, student_name, instrument_info, due_date):
+    def send_return_reminder(self, student_email, student_name, instrument_info, due_date, days_until_due=None):
         """Send reminder email when a checkout is due."""
         if not self.config.get('EMAIL_ENABLED', False):
             self.logger.warning("Email notifications disabled")
@@ -858,6 +897,8 @@ Thank you,
                     return False
             elif isinstance(due_date, datetime):
                 due_date_obj = due_date.date()
+            elif isinstance(due_date, date):
+                due_date_obj = due_date
             else:
                 due_date_obj = getattr(due_date, 'date', lambda: None)()
 
@@ -870,20 +911,33 @@ Thank you,
             uuid = instrument_info.get('uuid', 'N/A')
 
             due_display = due_date_obj.strftime('%B %d, %Y')
-            subject = f"Reminder: Return {instrument_brand} {instrument_type} by {due_display}"
+            if days_until_due is None:
+                days_until_due = (due_date_obj - datetime.now().date()).days
+
+            if days_until_due > 0:
+                subject = f"Reminder: Return {instrument_brand} {instrument_type} in {days_until_due} day(s)"
+                reminder_intro = f"This is a reminder to return your checked-out instrument in {days_until_due} day(s), by {due_display}."
+            elif days_until_due == 0:
+                subject = f"Due today: Return {instrument_brand} {instrument_type}"
+                reminder_intro = f"This is a reminder that your checked-out instrument is due today ({due_display})."
+            else:
+                overdue_days = abs(days_until_due)
+                subject = f"Overdue: Return {instrument_brand} {instrument_type}"
+                reminder_intro = f"Your checked-out instrument is overdue by {overdue_days} day(s). It was due on {due_display}."
 
             html_body = self._get_return_reminder_html(
                 student_name,
                 instrument_brand,
                 instrument_type,
                 uuid,
-                due_date_obj
+                due_date_obj,
+                days_until_due=days_until_due,
             )
 
             plain_text = f"""
 Hello {student_name},
 
-This is a reminder to return your checked-out instrument by {due_display}.
+{reminder_intro}
 
 INSTRUMENT DETAILS:
 - Make: {instrument_brand}
@@ -903,13 +957,7 @@ Thank you,
             msg.attach(MIMEText(plain_text, 'plain'))
             msg.attach(MIMEText(html_body, 'html'))
 
-            self.logger.info(f"Connecting to SMTP server for return reminder: {self.host}:{self.port}")
-
-            with smtplib.SMTP(self.host, self.port, timeout=30) as server:
-                server.starttls()
-                server.login(self.address, self.password)
-                server.send_message(msg)
-
+            self._send_message_with_retry(msg)
             self.logger.info(f"✓ Return reminder sent to {student_email} for UUID {uuid}")
             return True
         except Exception as e:
@@ -983,6 +1031,7 @@ Thank you,
         <div class="footer">
             <p><strong>{self.app_name}</strong></p>
             <p>This is an automated confirmation. Please do not reply to this email.</p>
+            <p style="margin-top:8px;font-size:11px;color:rgba(0,0,0,0.45);">&lt;/&gt; Developed by Neel Bansal</p>
         </div>
     </div>
 </body>
@@ -1009,10 +1058,7 @@ Thank you,
         msg.attach(MIMEText(html_body, 'html'))
 
         try:
-            with smtplib.SMTP(self.host, self.port, timeout=30) as server:
-                server.starttls()
-                server.login(self.address, self.password)
-                server.send_message(msg)
+            self._send_message_with_retry(msg)
             self.logger.info(f"✓ Return confirmation sent to {student_email}")
             return True
         except Exception as e:
@@ -1036,13 +1082,14 @@ class EmailedRequestTracker:
         emailed = set()
         if os.path.exists(self.csv_file):
             try:
-                with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
-                        try:
-                            emailed.add(int(row.get('row_number')))
-                        except (ValueError, TypeError):
-                            pass
+                with locked_file_path(self.csv_file):
+                    with open(self.csv_file, 'r', encoding='utf-8') as f:
+                        reader = csv.DictReader(f)
+                        for row in reader:
+                            try:
+                                emailed.add(int(row.get('row_number')))
+                            except (ValueError, TypeError):
+                                pass
             except Exception:
                 pass
         return emailed
@@ -1056,23 +1103,24 @@ class EmailedRequestTracker:
         import os
         import csv
         from datetime import datetime
-        
-        if row_number in self._cache:
-            return
-        
-        fieldnames = ['row_number', 'emailed_at']
-        file_exists = os.path.exists(self.csv_file)
-        
-        with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-            writer = csv.DictWriter(f, fieldnames=fieldnames)
-            if not file_exists or os.path.getsize(self.csv_file) == 0:
-                writer.writeheader()
-            writer.writerow({
-                'row_number': row_number,
-                'emailed_at': datetime.now().isoformat(),
-            })
-        
-        self._cache.add(row_number)
+
+        with locked_file_path(self.csv_file):
+            if row_number in self._cache:
+                return
+
+            fieldnames = ['row_number', 'emailed_at']
+            file_exists = os.path.exists(self.csv_file)
+
+            with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
+                writer = csv.DictWriter(f, fieldnames=fieldnames)
+                if not file_exists or os.path.getsize(self.csv_file) == 0:
+                    writer.writeheader()
+                writer.writerow({
+                    'row_number': row_number,
+                    'emailed_at': datetime.now().isoformat(),
+                })
+
+            self._cache.add(row_number)
 
 
 class ReturnReminderTracker:
@@ -1088,37 +1136,79 @@ class ReturnReminderTracker:
         cache = set()
         if os.path.exists(self.csv_file):
             try:
-                with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
-                        key = (row.get('instrument_uuid'), row.get('due_date'))
-                        cache.add(key)
+                with locked_file_path(self.csv_file):
+                    with open(self.csv_file, 'r', encoding='utf-8') as f:
+                        reader = csv.DictReader(f)
+                        for row in reader:
+                            instrument_uuid = (row.get('instrument_uuid') or '').strip()
+                            due_date = self._normalize_due_date(row.get('due_date'))
+                            if instrument_uuid and due_date:
+                                cache.add((instrument_uuid, due_date))
             except Exception:
                 pass
         return cache
 
+    @staticmethod
+    def _normalize_due_date(due_date):
+        if due_date is None:
+            return ''
+        if hasattr(due_date, 'isoformat'):
+            return due_date.isoformat()
+        return str(due_date).strip()
+
     def was_sent(self, instrument_uuid, due_date):
-        return (instrument_uuid, due_date) in self._cache
+        normalized_due_date = self._normalize_due_date(due_date)
+        return (instrument_uuid, normalized_due_date) in self._cache
 
     def mark_sent(self, instrument_uuid, due_date):
-        if not instrument_uuid or not due_date:
+        normalized_due_date = self._normalize_due_date(due_date)
+        if not instrument_uuid or not normalized_due_date:
             return
 
-        file_exists = os.path.exists(self.csv_file)
-        os.makedirs(os.path.dirname(self.csv_file), exist_ok=True)
+        with locked_file_path(self.csv_file):
+            reminder_key = (instrument_uuid, normalized_due_date)
+            if reminder_key in self._cache:
+                return
 
-        with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-            writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-            if not file_exists or os.path.getsize(self.csv_file) == 0:
-                writer.writeheader()
-            sent_at = datetime.now().isoformat()
-            writer.writerow({
-                'instrument_uuid': instrument_uuid,
-                'due_date': due_date,
-                'sent_at': sent_at,
-            })
+            file_exists = os.path.exists(self.csv_file)
+            os.makedirs(os.path.dirname(self.csv_file), exist_ok=True)
 
-        self._cache.add((instrument_uuid, due_date))
+            with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
+                writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                if not file_exists or os.path.getsize(self.csv_file) == 0:
+                    writer.writeheader()
+                sent_at = datetime.now().isoformat()
+                writer.writerow({
+                    'instrument_uuid': instrument_uuid,
+                    'due_date': normalized_due_date,
+                    'sent_at': sent_at,
+                })
+
+            self._cache.add(reminder_key)
+
+    def clear_for_instrument(self, instrument_uuid):
+        """Remove all reminder records for an instrument UUID."""
+        instrument_uuid = (instrument_uuid or '').strip()
+        if not instrument_uuid:
+            return
+
+        with locked_file_path(self.csv_file):
+            self._cache = {item for item in self._cache if item[0] != instrument_uuid}
+
+            if not os.path.exists(self.csv_file):
+                return
+
+            rows = []
+            try:
+                with open(self.csv_file, 'r', encoding='utf-8') as f:
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        if (row.get('instrument_uuid') or '').strip() != instrument_uuid:
+                            rows.append(row)
+            except FileNotFoundError:
+                return
+
+            atomic_write_csv(self.csv_file, self.FIELDNAMES, rows)
 
 
 class DailyAdminSummaryQueue:
@@ -1139,10 +1229,11 @@ class DailyAdminSummaryQueue:
         queue = []
         if os.path.exists(self.csv_file):
             try:
-                with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
-                        queue.append(row)
+                with locked_file_path(self.csv_file):
+                    with open(self.csv_file, 'r', encoding='utf-8') as f:
+                        reader = csv.DictReader(f)
+                        for row in reader:
+                            queue.append(row)
             except Exception:
                 pass
         return queue
@@ -1151,42 +1242,46 @@ class DailyAdminSummaryQueue:
         sent = set()
         if os.path.exists(self.sent_log_file):
             try:
-                with open(self.sent_log_file, 'r', encoding='utf-8') as f:
-                    for line in f:
-                        sent.add(line.strip())
+                with locked_file_path(self.sent_log_file):
+                    with open(self.sent_log_file, 'r', encoding='utf-8') as f:
+                        for line in f:
+                            line_value = line.strip()
+                            if line_value:
+                                sent.add(line_value)
             except Exception:
                 pass
         return sent
 
     def add_request(self, row_number, req, summary_date):
         date_str = summary_date.isoformat() if hasattr(summary_date, 'isoformat') else str(summary_date)
-        # Avoid duplicates for the same row/date
-        for existing in self._queue:
-            if existing.get('row_number') == str(row_number) and existing.get('summary_date') == date_str:
-                return
+        with locked_file_path(self.csv_file):
+            # Avoid duplicates for the same row/date
+            for existing in self._queue:
+                if existing.get('row_number') == str(row_number) and existing.get('summary_date') == date_str:
+                    return
 
-        record = {
-            'summary_date': date_str,
-            'row_number': str(row_number),
-            'student_name': req.get('student_name', ''),
-            'student_id': req.get('student_id', ''),
-            'grad_year': req.get('grad_year', ''),
-            'checkout_term': req.get('checkout_term', ''),
-            'instrument_brand': req.get('instrument_brand', ''),
-            'instrument_type': req.get('instrument_type', ''),
-            'uuid': req.get('uuid', ''),
-            'timestamp': req.get('timestamp', ''),
-        }
+            record = {
+                'summary_date': date_str,
+                'row_number': str(row_number),
+                'student_name': req.get('student_name', ''),
+                'student_id': req.get('student_id', ''),
+                'grad_year': req.get('grad_year', ''),
+                'checkout_term': req.get('checkout_term', ''),
+                'instrument_brand': req.get('instrument_brand', ''),
+                'instrument_type': req.get('instrument_type', ''),
+                'uuid': req.get('uuid', ''),
+                'timestamp': req.get('timestamp', ''),
+            }
 
-        file_exists = os.path.exists(self.csv_file)
-        os.makedirs(os.path.dirname(self.csv_file), exist_ok=True)
-        with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-            writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-            if not file_exists or os.path.getsize(self.csv_file) == 0:
-                writer.writeheader()
-            writer.writerow(record)
+            file_exists = os.path.exists(self.csv_file)
+            os.makedirs(os.path.dirname(self.csv_file), exist_ok=True)
+            with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
+                writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                if not file_exists or os.path.getsize(self.csv_file) == 0:
+                    writer.writeheader()
+                writer.writerow(record)
 
-        self._queue.append(record)
+            self._queue.append(record)
 
     def get_for_date(self, date_value):
         date_str = date_value.isoformat() if hasattr(date_value, 'isoformat') else str(date_value)
@@ -1194,14 +1289,9 @@ class DailyAdminSummaryQueue:
 
     def clear_date(self, date_value):
         date_str = date_value.isoformat() if hasattr(date_value, 'isoformat') else str(date_value)
-        self._queue = [row for row in self._queue if row.get('summary_date') != date_str]
-
-        os.makedirs(os.path.dirname(self.csv_file), exist_ok=True)
-        with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
-            writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-            writer.writeheader()
-            for row in self._queue:
-                writer.writerow(row)
+        with locked_file_path(self.csv_file):
+            self._queue = [row for row in self._queue if row.get('summary_date') != date_str]
+            atomic_write_csv(self.csv_file, self.FIELDNAMES, self._queue)
 
     def was_sent(self, date_value):
         date_str = date_value.isoformat() if hasattr(date_value, 'isoformat') else str(date_value)
@@ -1209,10 +1299,10 @@ class DailyAdminSummaryQueue:
 
     def mark_sent(self, date_value):
         date_str = date_value.isoformat() if hasattr(date_value, 'isoformat') else str(date_value)
-        if date_str in self._sent:
-            return
+        with locked_file_path(self.sent_log_file):
+            if date_str in self._sent:
+                return
 
-        os.makedirs(os.path.dirname(self.sent_log_file), exist_ok=True)
-        with open(self.sent_log_file, 'a', encoding='utf-8') as f:
-            f.write(date_str + '\n')
-        self._sent.add(date_str)
+            self._sent.add(date_str)
+            lines = [f"{value}\n" for value in sorted(self._sent)]
+            atomic_write_lines(self.sent_log_file, lines)

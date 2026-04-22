@@ -4,6 +4,7 @@ import os
 import csv
 from app.utils.security import escape_csv_value
 from app.utils.cache import SimpleCache
+from app.utils.file_ops import locked_file_path, atomic_write_csv
 
 
 class InstrumentModel:
@@ -24,10 +25,11 @@ class InstrumentModel:
     
     def _ensure_file_exists(self):
         """Create CSV file with headers if it doesn't exist."""
-        if not os.path.exists(self.csv_file):
-            with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
-                writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-                writer.writeheader()
+        with locked_file_path(self.csv_file):
+            if not os.path.exists(self.csv_file):
+                with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
+                    writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                    writer.writeheader()
     
     def get_all(self, use_cache=True):
         """Get all instruments with caching.
@@ -42,14 +44,15 @@ class InstrumentModel:
         
         instruments = []
         try:
-            with open(self.csv_file, 'r', encoding='utf-8') as f:
-                reader = csv.DictReader(f)
-                instruments = list(reader)
+            with locked_file_path(self.csv_file):
+                with open(self.csv_file, 'r', encoding='utf-8') as f:
+                    reader = csv.DictReader(f)
+                    instruments = list(reader)
         except FileNotFoundError:
             pass
         
-        # Cache for 60 seconds
-        self._cache.set('all_instruments', instruments, ttl=60)
+        # Cache for 5 minutes — reduces full CSV reads under concurrent load
+        self._cache.set('all_instruments', instruments, ttl=300)
         
         # Build UUID index for O(1) lookups
         self._uuid_index = {i.get('uuid'): i for i in instruments if i.get('uuid')}
@@ -87,12 +90,13 @@ class InstrumentModel:
         for field in self.FIELDNAMES:
             if field not in instrument_data:
                 instrument_data[field] = ''
-        
-        with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-            writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-            if f.tell() == 0:
-                writer.writeheader()
-            writer.writerow(instrument_data)
+
+        with locked_file_path(self.csv_file):
+            with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
+                writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                if f.tell() == 0:
+                    writer.writeheader()
+                writer.writerow(instrument_data)
         
         # Invalidate cache after write
         self._invalidate_cache()
@@ -108,21 +112,22 @@ class InstrumentModel:
         Returns:
             True if updated, False if not found
         """
-        instruments = self.get_all()
-        found = False
-        
-        for instrument in instruments:
-            if instrument.get('uuid') == uuid:
-                instrument.update(updates)
-                found = True
-                break
-        
-        if found:
-            self._write_all(instruments)
-            # Invalidate cache after write
-            self._invalidate_cache()
-        
-        return found
+        with locked_file_path(self.csv_file):
+            instruments = self.get_all(use_cache=False)
+            found = False
+
+            for instrument in instruments:
+                if instrument.get('uuid') == uuid:
+                    instrument.update(updates)
+                    found = True
+                    break
+
+            if found:
+                self._write_all(instruments)
+                # Invalidate cache after write
+                self._invalidate_cache()
+
+            return found
 
     def update_instrument(self, uuid, **updates):
         """Backward-compatible helper that filters to known fields before updating."""
@@ -138,20 +143,21 @@ class InstrumentModel:
         Returns:
             Deleted instrument dict if found, None otherwise
         """
-        instruments = self.get_all()
-        deleted = None
-        
-        for i, instrument in enumerate(instruments):
-            if instrument.get('uuid') == uuid:
-                deleted = instruments.pop(i)
-                break
-        
-        if deleted:
-            self._write_all(instruments)
-            # Invalidate cache after write
-            self._invalidate_cache()
-        
-        return deleted
+        with locked_file_path(self.csv_file):
+            instruments = self.get_all(use_cache=False)
+            deleted = None
+
+            for i, instrument in enumerate(instruments):
+                if instrument.get('uuid') == uuid:
+                    deleted = instruments.pop(i)
+                    break
+
+            if deleted:
+                self._write_all(instruments)
+                # Invalidate cache after write
+                self._invalidate_cache()
+
+            return deleted
     
     def check_in(self, uuid):
         """
@@ -160,32 +166,33 @@ class InstrumentModel:
         Returns:
             Previous student name if successful, None if not found
         """
-        instruments = self.get_all()
-        student_name = None
-        found = False
-        
-        for instrument in instruments:
-            if instrument.get('uuid') == uuid:
-                student_name = instrument.get('student_name', '')
-                instrument['checked_out'] = 'No'
-                instrument['student_name'] = ''
-                instrument['student_email'] = ''
-                instrument['student_id'] = ''
-                instrument['grad_year'] = ''
-                instrument['location'] = ''
-                instrument['checkout_term'] = ''
-                instrument['checkout_date'] = ''
-                instrument['due_date'] = ''
-                found = True
-                break
-        
-        if found:
-            self._write_all(instruments)
-            # Invalidate cache after write
-            self._invalidate_cache()
-            return student_name
-        
-        return None
+        with locked_file_path(self.csv_file):
+            instruments = self.get_all(use_cache=False)
+            student_name = None
+            found = False
+
+            for instrument in instruments:
+                if instrument.get('uuid') == uuid:
+                    student_name = instrument.get('student_name', '')
+                    instrument['checked_out'] = 'No'
+                    instrument['student_name'] = ''
+                    instrument['student_email'] = ''
+                    instrument['student_id'] = ''
+                    instrument['grad_year'] = ''
+                    instrument['location'] = ''
+                    instrument['checkout_term'] = ''
+                    instrument['checkout_date'] = ''
+                    instrument['due_date'] = ''
+                    found = True
+                    break
+
+            if found:
+                self._write_all(instruments)
+                # Invalidate cache after write
+                self._invalidate_cache()
+                return student_name
+
+            return None
     
     def bulk_check_in(self, uuids):
         """
@@ -194,35 +201,33 @@ class InstrumentModel:
         Returns:
             Number of instruments checked in
         """
-        instruments = self.get_all()
-        count = 0
-        
-        for instrument in instruments:
-            if instrument.get('uuid') in uuids:
-                instrument['checked_out'] = 'No'
-                instrument['student_name'] = ''
-                instrument['student_email'] = ''
-                instrument['student_id'] = ''
-                instrument['grad_year'] = ''
-                instrument['location'] = ''
-                instrument['checkout_term'] = ''
-                instrument['checkout_date'] = ''
-                instrument['due_date'] = ''
-                count += 1
-        
-        if count > 0:
-            self._write_all(instruments)
-            # Invalidate cache after write
-            self._invalidate_cache()
-        
-        return count
+        with locked_file_path(self.csv_file):
+            instruments = self.get_all(use_cache=False)
+            count = 0
+
+            for instrument in instruments:
+                if instrument.get('uuid') in uuids:
+                    instrument['checked_out'] = 'No'
+                    instrument['student_name'] = ''
+                    instrument['student_email'] = ''
+                    instrument['student_id'] = ''
+                    instrument['grad_year'] = ''
+                    instrument['location'] = ''
+                    instrument['checkout_term'] = ''
+                    instrument['checkout_date'] = ''
+                    instrument['due_date'] = ''
+                    count += 1
+
+            if count > 0:
+                self._write_all(instruments)
+                # Invalidate cache after write
+                self._invalidate_cache()
+
+            return count
     
     def _write_all(self, instruments):
         """Write all instruments back to CSV."""
-        with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
-            writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-            writer.writeheader()
-            writer.writerows(instruments)
+        atomic_write_csv(self.csv_file, self.FIELDNAMES, instruments)
     
     def get_stats(self):
         """Get instrument statistics (uses cached data)."""

@@ -4,6 +4,7 @@ import os
 import re
 import csv
 import io
+import json
 from flask import Blueprint, request, redirect, url_for, session, flash, render_template, jsonify, make_response, current_app
 from datetime import datetime
 from app.utils.helpers import compute_due_date_for_term
@@ -28,6 +29,11 @@ def dashboard():
             storage_info = current_app.storage_manager.get_storage_summary()
         except Exception as e:
             current_app.logger.error(f"Error getting storage info: {e}")
+            flash(
+                'Storage information could not be loaded. '
+                'Storage usage stats may be unavailable. Check application logs for details.',
+                'warning'
+            )
     
     return render_template('admin_dashboard.html',
                          user=session.get('user', 'Unknown'),
@@ -52,7 +58,31 @@ def settings():
         
         def _get_str(name, default=''):
             value = request.form.get(name, default)
-            return value.strip() if value is not None else (default or '')
+            if value is None:
+                return default or ''
+            if isinstance(value, str):
+                return value.strip()
+            return str(value).strip()
+
+        def _get_secret(name):
+            """Preserve existing secret when a masked field is submitted empty."""
+            submitted = request.form.get(name)
+            if submitted is None:
+                return current_app.config.get(name, '')
+            submitted = submitted.strip()
+            if not submitted:
+                return current_app.config.get(name, '')
+            return submitted
+
+        def _redact_sensitive(settings_map):
+            redacted = {}
+            sensitive_keys = {'EMAIL_PASSWORD', 'ADMIN_PASSWORD', 'ADMIN_PASSWORD_HASH', 'SECRET_KEY'}
+            for key, value in settings_map.items():
+                if key in sensitive_keys and value:
+                    redacted[key] = '***REDACTED***'
+                else:
+                    redacted[key] = value
+            return redacted
 
         # Update feature settings
         feature_fields = [
@@ -118,9 +148,12 @@ def settings():
             'EMAIL_HOST': _get_str('EMAIL_HOST', current_app.config.get('EMAIL_HOST', '')),
             'EMAIL_PORT': _get_int('EMAIL_PORT', current_app.config.get('EMAIL_PORT', 587)),
             'EMAIL_ADDRESS': _get_str('EMAIL_ADDRESS', current_app.config.get('EMAIL_ADDRESS', '')),
-            'EMAIL_PASSWORD': _get_str('EMAIL_PASSWORD', current_app.config.get('EMAIL_PASSWORD', '')),
+            'EMAIL_PASSWORD': _get_secret('EMAIL_PASSWORD'),
+            'CHECKOUT_REMINDER_STAGES': _get_str('CHECKOUT_REMINDER_STAGES', current_app.config.get('CHECKOUT_REMINDER_STAGES', '7,2,0,-3,-7')),
             'SCHOOL_YEAR_START_MM_DD': _get_str('SCHOOL_YEAR_START_MM_DD', current_app.config.get('SCHOOL_YEAR_START_MM_DD', '08-15')),
             'SCHOOL_YEAR_END_MM_DD': _get_str('SCHOOL_YEAR_END_MM_DD', current_app.config.get('SCHOOL_YEAR_END_MM_DD', '06-15')),
+            'SCHOOL_YEAR_COHORT_OVERRIDES': _get_str('SCHOOL_YEAR_COHORT_OVERRIDES', current_app.config.get('SCHOOL_YEAR_COHORT_OVERRIDES', '{}')),
+            'CHECKIN_GRADUATING_YEAR': _get_int('CHECKIN_GRADUATING_YEAR', current_app.config.get('CHECKIN_GRADUATING_YEAR', datetime.now().year)),
             # Landing/public
             'LANDING_PAGE_ENABLED': 'LANDING_PAGE_ENABLED' in request.form,
             'PUBLIC_CATALOG_ENABLED': 'PUBLIC_CATALOG_ENABLED' in request.form,
@@ -138,6 +171,46 @@ def settings():
             # Server misc
             'SIGNUP_CODE_EXPIRATION_MINUTES': _get_int('SIGNUP_CODE_EXPIRATION_MINUTES', current_app.config.get('SIGNUP_CODE_EXPIRATION_MINUTES', 60)),
         }
+
+        # Normalize reminder stages into a comma-separated integer list.
+        reminder_stage_raw = settings_to_update.get('CHECKOUT_REMINDER_STAGES', '')
+        reminder_stage_offsets = []
+        invalid_stage_tokens = []
+        for token in str(reminder_stage_raw).split(','):
+            token = token.strip()
+            if not token:
+                continue
+            try:
+                reminder_stage_offsets.append(int(token))
+            except ValueError:
+                invalid_stage_tokens.append(token)
+
+        if reminder_stage_offsets:
+            settings_to_update['CHECKOUT_REMINDER_STAGES'] = ', '.join(
+                str(item) for item in sorted(set(reminder_stage_offsets), reverse=True)
+            )
+        else:
+            current_stages = current_app.config.get('CHECKOUT_REMINDER_STAGES', '7,2,0,-3,-7')
+            if isinstance(current_stages, (list, tuple, set)):
+                current_stages = ', '.join(str(item) for item in current_stages)
+            settings_to_update['CHECKOUT_REMINDER_STAGES'] = str(current_stages)
+
+        if invalid_stage_tokens:
+            flash(
+                f"Ignored invalid reminder stage values: {', '.join(invalid_stage_tokens)}",
+                'warning',
+            )
+
+        # Validate cohort override JSON while preserving current config on invalid input.
+        cohort_overrides_raw = settings_to_update.get('SCHOOL_YEAR_COHORT_OVERRIDES', '{}')
+        try:
+            parsed_overrides = json.loads(cohort_overrides_raw or '{}')
+            if not isinstance(parsed_overrides, dict):
+                raise ValueError('Cohort overrides must be a JSON object.')
+            settings_to_update['SCHOOL_YEAR_COHORT_OVERRIDES'] = parsed_overrides
+        except Exception:
+            flash('Cohort overrides JSON is invalid. Keeping the previous value.', 'warning')
+            settings_to_update['SCHOOL_YEAR_COHORT_OVERRIDES'] = current_app.config.get('SCHOOL_YEAR_COHORT_OVERRIDES', {})
         
         # Update app.config immediately (runtime changes)
         for setting_name, setting_value in settings_to_update.items():
@@ -177,8 +250,11 @@ def settings():
                 'EMAIL_PORT': 'config/config_integrations.py',
                 'EMAIL_ADDRESS': 'config/config_integrations.py',
                 'EMAIL_PASSWORD': 'config/config_integrations.py',
+                'CHECKOUT_REMINDER_STAGES': 'config/config_server.py',
                 'SCHOOL_YEAR_START_MM_DD': 'config/config_server.py',
                 'SCHOOL_YEAR_END_MM_DD': 'config/config_server.py',
+                'SCHOOL_YEAR_COHORT_OVERRIDES': 'config/config_server.py',
+                'CHECKIN_GRADUATING_YEAR': 'config/config_server.py',
                 'STORAGE_MANAGEMENT_ENABLED': 'config/config_integrations.py',
                 'GOOGLE_DRIVE_STORAGE_LIMIT_GB': 'config/config_integrations.py',
                 'GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT': 'config/config_integrations.py',
@@ -244,19 +320,111 @@ def settings():
                     current_app.logger.info(f"Updated config file: {config_file}")
         except Exception as e:
             current_app.logger.warning(f"Could not persist settings to file (changes still applied to runtime): {str(e)}")
-        
-        current_app.audit_logger.log('SETTINGS_SAVED', f'Settings updated by {session.get("user", "Unknown")}: {settings_to_update}')
-        flash('✓ Settings saved successfully! Changes applied immediately.', 'success')
+            persistence_failed = True
+        else:
+            persistence_failed = False
+
+        safe_settings_to_log = _redact_sensitive(settings_to_update)
+        current_app.audit_logger.log('SETTINGS_SAVED', f'Settings updated by {session.get("user", "Unknown")}: {safe_settings_to_log}')
+        if persistence_failed:
+            flash(
+                'Settings applied for this session, but could not be saved to disk. '
+                'Changes will be lost when the server restarts. '
+                'Check that the config directory is writable and try again.',
+                'warning'
+            )
+        else:
+            flash('✓ Settings saved successfully! Changes applied immediately.', 'success')
         return redirect(url_for('admin.settings'))
     
     # GET request - just read current values from app.config
     audit_entries = current_app.audit_logger.get_recent_entries(50)
+    current_settings = dict(current_app.config)
+    reminder_stages = current_settings.get('CHECKOUT_REMINDER_STAGES', '7,2,0,-3,-7')
+    if isinstance(reminder_stages, (list, tuple, set)):
+        current_settings['CHECKOUT_REMINDER_STAGES'] = ', '.join(str(item) for item in reminder_stages)
+
+    cohort_overrides = current_settings.get('SCHOOL_YEAR_COHORT_OVERRIDES', '{}')
+    if isinstance(cohort_overrides, dict):
+        current_settings['SCHOOL_YEAR_COHORT_OVERRIDES'] = json.dumps(cohort_overrides, indent=2)
+    elif cohort_overrides is None:
+        current_settings['SCHOOL_YEAR_COHORT_OVERRIDES'] = '{}'
+
+    current_settings['EMAIL_PASSWORD'] = ''
+    current_settings['ADMIN_PASSWORD_HASH'] = ''
     
     return render_template('admin_settings.html',
-                         current_settings=current_app.config,
+                         current_settings=current_settings,
                          feature_settings=current_app.feature_settings.load(),
                          audit_entries=audit_entries,
                          config=current_app.config)
+
+
+@admin_bp.route('/settings/test-email', methods=['POST'])
+def test_email():
+    """Send a test email of the specified type to the given address."""
+    from flask import current_app
+    if 'user' not in session:
+        return jsonify({'success': False, 'error': 'Not authenticated'}), 401
+
+    email_type = request.json.get('type', '')
+    recipient = request.json.get('recipient', '').strip()
+
+    if not recipient:
+        return jsonify({'success': False, 'error': 'Recipient email is required'})
+
+    if not current_app.config.get('EMAIL_ENABLED', False):
+        return jsonify({'success': False, 'error': 'Email notifications are disabled. Enable email in settings first.'})
+
+    email_service = current_app.email_service
+    sample_instrument = {'brand': 'Yamaha', 'type': 'Trumpet', 'uuid': 'TEST-0001'}
+    sample_request = {
+        'student_name': 'Test Student',
+        'student_id': 'S12345',
+        'grad_year': '2026',
+        'checkout_term': 'School Year',
+        'instrument_brand': 'Yamaha',
+        'instrument_type': 'Trumpet',
+        'uuid': 'TEST-0001',
+    }
+
+    try:
+        if email_type == 'admin_notification':
+            ok = email_service.send_admin_notification([recipient], sample_request)
+        elif email_type == 'admin_daily_summary':
+            from datetime import datetime as _dt
+            ok = email_service.send_admin_daily_summary(
+                [recipient],
+                [sample_request, {**sample_request, 'student_name': 'Second Student', 'instrument_type': 'Clarinet', 'uuid': 'TEST-0002'}],
+                _dt.now(),
+            )
+        elif email_type == 'checkout_approved':
+            ok = email_service.send_student_notification(recipient, 'Test Student', sample_instrument, 'approved')
+        elif email_type == 'checkout_denied':
+            ok = email_service.send_student_notification(recipient, 'Test Student', sample_instrument, 'denied', reason='Instrument not available')
+        elif email_type == 'return_reminder':
+            from datetime import datetime as _dt, timedelta
+            ok = email_service.send_return_reminder(
+                recipient, 'Test Student', sample_instrument,
+                _dt.now().date() + timedelta(days=3), days_until_due=3,
+            )
+        elif email_type == 'return_reminder_overdue':
+            from datetime import datetime as _dt, timedelta
+            ok = email_service.send_return_reminder(
+                recipient, 'Test Student', sample_instrument,
+                _dt.now().date() - timedelta(days=2), days_until_due=-2,
+            )
+        elif email_type == 'return_confirmation':
+            ok = email_service.send_return_confirmation(recipient, 'Test Student', sample_instrument)
+        else:
+            return jsonify({'success': False, 'error': f'Unknown email type: {email_type}'})
+    except Exception as e:
+        current_app.logger.error(f"Test email error ({email_type}): {e}", exc_info=True)
+        return jsonify({'success': False, 'error': str(e)})
+
+    if ok:
+        return jsonify({'success': True})
+    return jsonify({'success': False, 'error': 'Failed to send email. Check SMTP configuration and application logs.'})
 
 
 @admin_bp.route('/user-management')
@@ -323,7 +491,12 @@ def manual_checkout():
             return redirect(url_for('admin.manual_checkout'))
         
         checkout_date = datetime.now()
-        due_date = compute_due_date_for_term(checkout_date, checkout_term, current_app.config)
+        due_date = compute_due_date_for_term(
+            checkout_date,
+            checkout_term,
+            current_app.config,
+            grad_year=grad_year
+        )
 
         # Perform checkout
         success = current_app.instrument_model.update_instrument(
@@ -339,6 +512,7 @@ def manual_checkout():
         )
         
         if success:
+            current_app.return_reminder_tracker.clear_for_instrument(uuid)
             # Log checkout history
             current_app.checkout_history.log_checkout(
                 uuid=uuid,

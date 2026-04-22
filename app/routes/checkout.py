@@ -68,7 +68,7 @@ def checkout_requests():
         current_app.instrument_model,
         include_processed=False,
         use_cache=True,
-        cache_ttl=60,
+        cache_ttl=300,
     )
 
     # Attach parsed Drive file IDs for inline thumbnails
@@ -174,6 +174,12 @@ def _handle_approve_checkout(row_number):
     except (ValueError, AttributeError) as e:
         current_app.logger.warning(f"Failed to parse timestamp '{timestamp_str}': {e}. Using current time.")
         checkout_date = datetime.now()
+        flash(
+            f'The request timestamp could not be read correctly. '
+            f'Checkout date has been set to now ({checkout_date.strftime("%Y-%m-%d %H:%M")}). '
+            'You can edit the instrument record to correct the date if needed.',
+            'warning'
+        )
 
     term = req.get('checkout_term') or 'Unknown'
     override_note = f" (OVERRIDE: was checked out by {old_student})" if old_student else ""
@@ -181,7 +187,12 @@ def _handle_approve_checkout(row_number):
     prior_notes = instrument.get('notes', '').strip()
     new_notes = f"{prior_notes}\n{extra_note}" if prior_notes else extra_note
 
-    due_date = compute_due_date_for_term(checkout_date, term, current_app.config)
+    due_date = compute_due_date_for_term(
+        checkout_date,
+        term,
+        current_app.config,
+        grad_year=req.get('grad_year', '')
+    )
 
     current_app.instrument_model.update(uuid_code, {
         'checked_out': 'Yes',
@@ -194,6 +205,9 @@ def _handle_approve_checkout(row_number):
         'due_date': due_date.isoformat(),
         'notes': new_notes,
     })
+
+    # Reset reminder history when due date or assignment changes.
+    current_app.return_reminder_tracker.clear_for_instrument(uuid_code)
 
     _tracker().save_status(row_number, 'approved', f"UUID {uuid_code} - Term {term}")
     current_app.google_sheets.invalidate_requests_cache()
@@ -217,6 +231,11 @@ def _handle_approve_checkout(row_number):
             current_app.logger.info(f"[IMAGE PROCESSING] Complete: location={storage_location}")
         except Exception as e:
             current_app.logger.error(f"Error processing images: {e}")
+            flash(
+                'Checkout was approved, but condition images could not be processed or saved. '
+                'The checkout record is complete. Check application logs for details.',
+                'warning'
+            )
 
     current_app.checkout_history.add_entry(
         instrument_uuid=uuid_code,

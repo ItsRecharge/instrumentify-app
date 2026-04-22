@@ -16,9 +16,9 @@
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
             {% for category, message in messages %}
-                <div class="alert alert-{{ 'success' if category == 'success' else 'danger' }} alert-dismissible fade show" style="{% if category == 'success' %}background-color: #d4edda; border: 2px solid #28a745; color: #155724; font-weight: 600; padding: 1.25rem; border-radius: 8px; box-shadow: 0 2px 10px rgba(40, 167, 69, 0.2);{% endif %}">
+                <div class="alert alert-{{ 'success' if category == 'success' else 'danger' }} alert-dismissible fade show">
                     <i class="{% if category == 'success' %}fas fa-check-circle{% else %}fas fa-exclamation-circle{% endif %}"></i> {{ message }}
-                    <button type="button" class="close" data-dismiss="alert" style="{% if category == 'success' %}color: #155724;{% endif %}">&times;</button>
+                    <button type="button" class="close" data-dismiss="alert">&times;</button>
                 </div>
             {% endfor %}
         {% endif %}
@@ -156,7 +156,11 @@
                         </div>
                     </div>
                     <p class="setting-description">
-                Validates UUIDs (1-50 chars, configurable), names (letters/spaces only), and limits notes to 500 characters.
+                        Validates UUIDs (1-50 chars, configurable), names (letters/spaces only), and limits notes to 500 characters.
+                        <span class="badge badge-info">Recommended: Enabled</span>
+                    </p>
+                </div>
+
                 <!-- File Upload Security -->
                 <div class="setting-item">
                     <div class="setting-header">
@@ -382,8 +386,41 @@
                         </div>
                         <div class="form-group mb-0">
                             <label for="emailPassword">App Password</label>
-                            <input type="password" class="form-control" id="emailPassword" name="EMAIL_PASSWORD" value="{{ current_settings.EMAIL_PASSWORD }}">
+                            <input type="password" class="form-control" id="emailPassword" name="EMAIL_PASSWORD" value="" placeholder="Leave blank to keep current password">
                         </div>
+                    </div>
+
+                    <!-- Email Test Section -->
+                    <div id="emailTestSection" style="display: {% if current_settings.EMAIL_ENABLED %}block{% else %}none{% endif %}; margin-top: 1.5rem; border-top: 1px solid #e9ecef; padding-top: 1.25rem;">
+                        <h6 style="font-weight:600; margin-bottom:0.5rem;"><i class="fas fa-paper-plane"></i> Send Test Email</h6>
+                        <p class="text-muted" style="font-size:0.85rem; margin-bottom:1rem;">
+                            Send a sample email of any type to verify your SMTP configuration.
+                            Save your settings above before testing.
+                        </p>
+                        <div class="form-row align-items-end">
+                            <div class="form-group col-md-5 mb-2">
+                                <label for="testEmailRecipient">Recipient Address</label>
+                                <input type="email" class="form-control" id="testEmailRecipient" placeholder="you@example.com">
+                            </div>
+                            <div class="form-group col-md-4 mb-2">
+                                <label for="testEmailType">Email Type</label>
+                                <select class="form-control" id="testEmailType">
+                                    <option value="admin_notification">Admin — New Checkout Request</option>
+                                    <option value="admin_daily_summary">Admin — Daily Summary</option>
+                                    <option value="checkout_approved">Student — Checkout Approved</option>
+                                    <option value="checkout_denied">Student — Checkout Denied</option>
+                                    <option value="return_reminder">Student — Return Reminder (upcoming)</option>
+                                    <option value="return_reminder_overdue">Student — Return Reminder (overdue)</option>
+                                    <option value="return_confirmation">Student — Return Confirmation</option>
+                                </select>
+                            </div>
+                            <div class="form-group col-md-3 mb-2">
+                                <button type="button" class="btn btn-outline-primary btn-block" id="sendTestEmailBtn" onclick="sendTestEmail()">
+                                    <i class="fas fa-paper-plane"></i> Send Test
+                                </button>
+                            </div>
+                        </div>
+                        <div id="testEmailResult" style="display:none;" class="mt-2"></div>
                     </div>
                 </div>
 
@@ -407,6 +444,22 @@
                             <label for="schoolYearEnd">School Year End (MM-DD)</label>
                             <input type="text" class="form-control" id="schoolYearEnd" name="SCHOOL_YEAR_END_MM_DD" value="{{ current_settings.SCHOOL_YEAR_END_MM_DD }}" placeholder="06-15">
                         </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group col-md-6">
+                            <label for="reminderStages">Reminder Stages (days)</label>
+                            <input type="text" class="form-control" id="reminderStages" name="CHECKOUT_REMINDER_STAGES" value="{{ current_settings.CHECKOUT_REMINDER_STAGES }}" placeholder="7,2,0,-3,-7">
+                            <small class="form-text text-muted">Comma-separated offsets: positive = before due, 0 = due today, negative = overdue.</small>
+                        </div>
+                        <div class="form-group col-md-6">
+                            <label for="checkinGraduatingYear">Check-In Focus Graduation Year</label>
+                            <input type="number" class="form-control" id="checkinGraduatingYear" name="CHECKIN_GRADUATING_YEAR" value="{{ current_settings.CHECKIN_GRADUATING_YEAR or now.year }}" min="2000" max="2200">
+                        </div>
+                    </div>
+                    <div class="form-group mb-0">
+                        <label for="cohortOverrides">Cohort School Year Overrides (JSON)</label>
+                        <textarea class="form-control" id="cohortOverrides" name="SCHOOL_YEAR_COHORT_OVERRIDES" rows="4" placeholder='{"2027": {"start_mm_dd": "08-15", "end_mm_dd": "06-01"}}'>{{ current_settings.SCHOOL_YEAR_COHORT_OVERRIDES }}</textarea>
+                        <small class="form-text text-muted">Optional JSON map keyed by graduation year to override school year start/end dates.</small>
                     </div>
                 </div>
 
@@ -657,8 +710,8 @@
         {% endif %}
 
         <!-- Action Buttons -->
-        <div class="text-right mt-4 mb-5">
-            <a href="/admin" class="btn btn-secondary btn-lg mr-2">
+        <div class="d-flex flex-wrap justify-content-end action-btn-row mt-4 mb-5" style="gap: 0.5rem;">
+            <a href="/admin" class="btn btn-secondary btn-lg">
                 <i class="fas fa-times"></i> Cancel
             </a>
             <button type="submit" class="btn btn-primary btn-lg">
@@ -668,189 +721,6 @@
     </form>
 </div>
 
-
-<style>
-    .page-title {
-        font-size: 2rem;
-        font-weight: 700;
-        color: var(--primary-color);
-        margin-bottom: 0.5rem;
-    }
-
-    .settings-section {
-        background: white;
-        border-radius: 10px;
-        box-shadow: 0 2px 10px rgba(0,0,0,0.05);
-        margin-bottom: 2rem;
-        overflow: hidden;
-    }
-
-    .section-header {
-        background: linear-gradient(135deg, #2c3e50, #34495e);
-        color: white;
-        padding: 1.25rem 1.5rem;
-        font-size: 1.25rem;
-        font-weight: 600;
-    }
-
-    .section-header i {
-        margin-right: 0.5rem;
-    }
-
-    .section-body {
-        padding: 1.5rem;
-    }
-
-    .setting-item {
-        padding: 1.5rem;
-        border-bottom: 1px solid #e9ecef;
-        transition: background-color 0.2s ease;
-    }
-
-    .setting-item:last-child {
-        border-bottom: none;
-    }
-
-    .setting-item:hover {
-        background-color: #f8f9fa;
-    }
-
-    .setting-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        margin-bottom: 0.5rem;
-    }
-
-    .setting-title {
-        font-size: 1.1rem;
-        font-weight: 600;
-        color: #2c3e50;
-        margin-bottom: 0;
-        flex: 1;
-    }
-
-    .setting-title i {
-        color: #3498db;
-        margin-right: 0.5rem;
-    }
-
-    .setting-toggle {
-        flex-shrink: 0;
-    }
-
-    .setting-description {
-        color: #7f8c8d;
-        margin-bottom: 0.75rem;
-        line-height: 1.6;
-    }
-
-    .setting-fields {
-        margin-top: 0.75rem;
-    }
-
-    .inline-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-        gap: 12px 16px;
-        width: 100%;
-    }
-
-    .custom-switch {
-        display: inline-flex;
-        align-items: center;
-        position: relative;
-    }
-
-    .custom-switch .custom-control-input {
-        position: absolute;
-        left: -9999px;
-        opacity: 0;
-        width: 0;
-        height: 0;
-    }
-
-    .custom-switch .custom-control-label {
-        cursor: pointer;
-        display: inline-flex;
-        align-items: center;
-        margin: 0;
-        padding: 0;
-        font-weight: 600;
-        font-size: 0.9rem;
-        position: relative;
-        padding-left: 4.5rem;
-        min-height: 2rem;
-    }
-
-    .custom-switch .custom-control-label::before {
-        content: '';
-        position: absolute;
-        left: 0;
-        top: 0;
-        width: 3.75rem;
-        height: 2rem;
-        background-color: #dc3545;
-        border-radius: 2rem;
-        transition: background-color 0.3s ease;
-    }
-
-    .custom-switch .custom-control-label::after {
-        content: '';
-        position: absolute;
-        left: 0.25rem;
-        top: 0.25rem;
-        width: 1.5rem;
-        height: 1.5rem;
-        background-color: white;
-        border-radius: 50%;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.2);
-        transition: all 0.3s ease;
-    }
-
-    .custom-switch .custom-control-input:checked ~ .custom-control-label::before {
-        background-color: #27ae60;
-    }
-
-    .custom-switch .custom-control-input:checked ~ .custom-control-label::after {
-        left: 1.25rem;
-    }
-
-    .toggle-off {
-        color: #dc3545;
-    }
-
-    .toggle-on {
-        color: #27ae60;
-        display: none;
-    }
-
-    .custom-switch .custom-control-input:checked ~ .custom-control-label .toggle-off {
-        display: none;
-    }
-
-    .custom-switch .custom-control-input:checked ~ .custom-control-label .toggle-on {
-        display: inline;
-    }
-
-    .badge {
-        font-size: 0.75rem;
-        padding: 0.35rem 0.6rem;
-        font-weight: 600;
-    }
-
-    @media (max-width: 768px) {
-        .setting-header {
-            flex-direction: column;
-            align-items: flex-start;
-        }
-        
-        .setting-toggle {
-            width: 100%;
-        }
-    }
-</style>
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
@@ -865,8 +735,12 @@ document.addEventListener('DOMContentLoaded', function() {
         rateConfig.style.display = rateToggle.checked ? 'block' : 'none';
     }
 
+    const emailTestSection = document.getElementById('emailTestSection');
+
     function syncEmailConfigVisibility() {
-        emailConfig.style.display = emailToggle.checked ? 'grid' : 'none';
+        const on = emailToggle.checked;
+        emailConfig.style.display = on ? 'grid' : 'none';
+        emailTestSection.style.display = on ? 'block' : 'none';
     }
 
     function syncStorageConfigVisibility() {
@@ -880,5 +754,45 @@ document.addEventListener('DOMContentLoaded', function() {
     syncEmailConfigVisibility();
     syncStorageConfigVisibility();
 });
+
+function sendTestEmail() {
+    const recipient = document.getElementById('testEmailRecipient').value.trim();
+    const type = document.getElementById('testEmailType').value;
+    const resultEl = document.getElementById('testEmailResult');
+    const btn = document.getElementById('sendTestEmailBtn');
+
+    if (!recipient) {
+        resultEl.innerHTML = '<div class="alert alert-warning py-2 mb-0">Please enter a recipient email address.</div>';
+        resultEl.style.display = 'block';
+        return;
+    }
+
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending…';
+    resultEl.style.display = 'none';
+
+    fetch('{{ url_for("admin.test_email") }}', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}'},
+        body: JSON.stringify({type: type, recipient: recipient}),
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.success) {
+            resultEl.innerHTML = '<div class="alert alert-success py-2 mb-0"><i class="fas fa-check-circle"></i> Test email sent successfully.</div>';
+        } else {
+            resultEl.innerHTML = `<div class="alert alert-danger py-2 mb-0"><i class="fas fa-exclamation-triangle"></i> ${data.error || 'Failed to send.'}</div>`;
+        }
+        resultEl.style.display = 'block';
+    })
+    .catch(err => {
+        resultEl.innerHTML = `<div class="alert alert-danger py-2 mb-0">Request error: ${err}</div>`;
+        resultEl.style.display = 'block';
+    })
+    .finally(() => {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-paper-plane"></i> Send Test';
+    });
+}
 </script>
 {% endblock %}

@@ -4,6 +4,7 @@ import os
 import json
 import logging
 from datetime import datetime
+from app.utils.file_ops import locked_file_path, atomic_write_text
 
 
 class AuditLogger:
@@ -27,8 +28,9 @@ class AuditLogger:
         log_entry = f"[{timestamp}] USER: {user_email} | ACTION: {action} | DETAILS: {details}\n"
         
         try:
-            with open(self.log_file, 'a', encoding='utf-8') as f:
-                f.write(log_entry)
+            with locked_file_path(self.log_file):
+                with open(self.log_file, 'a', encoding='utf-8') as f:
+                    f.write(log_entry)
         except Exception as e:
             logging.error(f"Error writing to audit log: {e}")
     
@@ -38,9 +40,10 @@ class AuditLogger:
             return []
         
         try:
-            with open(self.log_file, 'r', encoding='utf-8') as f:
-                lines = f.readlines()
-                return list(reversed(lines[-count:]))
+            with locked_file_path(self.log_file):
+                with open(self.log_file, 'r', encoding='utf-8') as f:
+                    lines = f.readlines()
+                    return list(reversed(lines[-count:]))
         except Exception as e:
             logging.error(f"Error reading audit log: {e}")
             return []
@@ -68,9 +71,10 @@ class FeatureSettings:
         
         try:
             if os.path.exists(self.settings_file):
-                with open(self.settings_file, 'r', encoding='utf-8') as f:
-                    self._cache = json.load(f)
-                    return self._cache
+                with locked_file_path(self.settings_file):
+                    with open(self.settings_file, 'r', encoding='utf-8') as f:
+                        self._cache = json.load(f)
+                        return self._cache
         except Exception as e:
             logging.error(f"Error loading feature settings: {e}")
         
@@ -80,8 +84,9 @@ class FeatureSettings:
     def save(self, settings):
         """Save feature settings to JSON file."""
         try:
-            with open(self.settings_file, 'w', encoding='utf-8') as f:
-                json.dump(settings, f, indent=2)
+            with locked_file_path(self.settings_file):
+                payload = json.dumps(settings, indent=2)
+                atomic_write_text(self.settings_file, payload)
             self._cache = settings
             return True
         except Exception as e:

@@ -64,9 +64,9 @@
 
     <!-- Instruments list on the right -->
     <div class="col-lg-9">
-        <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap flex-gap-sm">
             <h3>{{ instruments|length }} Instrument{% if instruments|length != 1 %}s{% endif %}</h3>
-            <div class="d-flex gap-2">
+            <div class="d-flex flex-gap-sm">
                 <!-- Backup/Restore buttons (only shown if Google Sheets is enabled) -->
                 {% if config.get('GOOGLE_SHEETS_ENABLED', False) %}
                     <form method="POST" action="{{ url_for('instruments.backup_instruments') }}" style="display:inline;">
@@ -104,20 +104,22 @@
                                         <p class="card-text"><strong>Checked out to:</strong> {{ instrument.student_name|e }}</p>
                                     {% endif %}
                                 </div>
-                                <div class="col-md-4 text-right">
-                                    <a href="{{ url_for('instruments.instrument_history', uuid_code=instrument.uuid) }}" class="btn btn-info btn-sm">
-                                        <i class="fas fa-history"></i> History
-                                    </a>
-                                    <a href="{{ url_for('instruments.edit_instrument', uuid_code=instrument.uuid) }}" class="btn btn-primary btn-sm">
-                                        <i class="fas fa-edit"></i> Edit
-                                    </a>
-                                    <form method="POST" action="{{ url_for('instruments.delete_instrument', uuid_code=instrument.uuid) }}" style="display:inline;">
-                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                        <input type="hidden" name="_method" value="DELETE">
-                                        <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Delete this instrument?');">
-                                            <i class="fas fa-trash"></i>
-                                        </button>
-                                    </form>
+                                <div class="col-md-4">
+                                    <div class="instrument-action-btns mt-2 mt-md-0">
+                                        <a href="{{ url_for('instruments.instrument_history', uuid_code=instrument.uuid) }}" class="btn btn-info btn-sm">
+                                            <i class="fas fa-history"></i> History
+                                        </a>
+                                        <a href="{{ url_for('instruments.edit_instrument', uuid_code=instrument.uuid) }}" class="btn btn-primary btn-sm">
+                                            <i class="fas fa-edit"></i> Edit
+                                        </a>
+                                        <form method="POST" action="{{ url_for('instruments.delete_instrument', uuid_code=instrument.uuid) }}" style="display:inline;">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                                            <input type="hidden" name="_method" value="DELETE">
+                                            <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Delete this instrument?');">
+                                                <i class="fas fa-trash"></i>
+                                            </button>
+                                        </form>
+                                    </div>
                                 </div>
                             </div>
                         </div>

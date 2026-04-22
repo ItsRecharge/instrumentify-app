@@ -13,4 +13,4 @@ This example folder is safe to commit to version control.
 """
 
 # Import all settings from the main config module
-from .config import *
+from ..config import *

@@ -3,6 +3,7 @@
 import os
 import uuid
 from pathlib import Path
+from datetime import datetime
 
 from flask import Blueprint, current_app, request, redirect, url_for, session, flash, render_template, jsonify
 from werkzeug.utils import secure_filename
@@ -120,23 +121,38 @@ def delete_instrument(uuid_code):
             f"Deleted: {deleted.get('brand')} {deleted.get('instrument_type')} (UUID: {uuid_code})"
         )
 
+        failed_cleanups = []
         if deleted.get('images'):
             for image_file in deleted['images'].split(';'):
-                if image_file.strip():
-                    # Security: Validate filename to prevent path traversal
-                    clean_filename = os.path.basename(image_file.strip())
-                    if not clean_filename or '..' in clean_filename or clean_filename.startswith('/'):
+                raw_filename = image_file.strip()
+                if raw_filename:
+                    # Security: reject path-like values rather than normalizing them.
+                    clean_filename = os.path.basename(raw_filename)
+                    if (
+                        clean_filename != raw_filename
+                        or '..' in raw_filename
+                        or raw_filename.startswith('/')
+                        or raw_filename.startswith('\\')
+                    ):
                         current_app.logger.warning(f"Skipping suspicious filename: {image_file}")
                         continue
-                    
+
                     file_path = os.path.join(current_app.config['UPLOAD_FOLDER'], clean_filename)
                     try:
                         if os.path.exists(file_path):
                             os.remove(file_path)
                     except Exception as e:
                         current_app.logger.warning(f"Could not delete image {file_path}: {e}")
+                        failed_cleanups.append(clean_filename)
 
         flash('Instrument deleted successfully!', 'success')
+        if failed_cleanups:
+            flash(
+                f'{len(failed_cleanups)} image file(s) could not be removed from disk. '
+                'The instrument record has been deleted, but these files may remain in the uploads folder. '
+                'You may need to remove them manually or check folder permissions.',
+                'warning'
+            )
 
         if current_app.config.get('GOOGLE_SHEETS_ENABLED') and current_app.config.get('GOOGLE_SHEETS_BACKUP_MODE') == 'on_edit':
             current_app.google_sheets.push_instruments()
@@ -196,14 +212,30 @@ def admin_checkin():
         return redirect(url_for('auth.login'))
 
     instruments = current_app.instrument_model.get_all()
-    checked_out_count = sum(1 for i in instruments if i.get('checked_out') == 'Yes')
-    graduating_count = sum(1 for i in instruments if i.get('checked_out') == 'Yes' and i.get('grad_year') == '2026')
+    checked_out = [i for i in instruments if i.get('checked_out') == 'Yes']
+    checked_out_count = len(checked_out)
+
+    focus_grad_year = str(current_app.config.get('CHECKIN_GRADUATING_YEAR') or datetime.now().year)
+    grad_year_options = sorted({
+        str(i.get('grad_year', '')).strip()
+        for i in checked_out
+        if str(i.get('grad_year', '')).strip()
+    })
+    if focus_grad_year and focus_grad_year not in grad_year_options:
+        grad_year_options.insert(0, focus_grad_year)
+
+    graduating_count = sum(
+        1 for i in checked_out
+        if str(i.get('grad_year', '')).strip() == focus_grad_year
+    )
 
     return render_template(
         'admin_checkin.html',
         instruments=instruments,
         checked_out_count=checked_out_count,
         graduating_count=graduating_count,
+        focus_grad_year=focus_grad_year,
+        grad_year_options=grad_year_options,
         user=session.get('user', 'Unknown'),
         config=current_app.config,
     )
@@ -237,6 +269,7 @@ def check_in_instrument():
 
     # Now perform check-in (this clears student fields)
     current_app.instrument_model.check_in(uuid_code)
+    current_app.return_reminder_tracker.clear_for_instrument(uuid_code)
     
     admin_user = session.get('user', 'Unknown')
     current_app.checkout_history.add_entry(
@@ -275,6 +308,8 @@ def bulk_check_in():
     
     # Now perform bulk check-in (this clears student fields)
     count = current_app.instrument_model.bulk_check_in(uuids)
+    for uuid_code in uuids:
+        current_app.return_reminder_tracker.clear_for_instrument(uuid_code)
 
     admin_user = session.get('user', 'Unknown')
     for uuid_code in uuids:

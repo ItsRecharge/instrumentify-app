@@ -1,6 +1,6 @@
 """Authentication routes - login, signup, logout."""
 
-from flask import Blueprint, request, redirect, url_for, session, flash, render_template, make_response
+from flask import Blueprint, request, redirect, url_for, session, flash, render_template
 from datetime import timedelta
 
 from app.utils.security import is_valid_email, is_valid_password, rate_limit, validate_name
@@ -72,20 +72,7 @@ def _handle_login():
             current_app.permanent_session_lifetime = lifetime
 
             flash(f'Welcome back, {user}!', 'success')
-            response = make_response(redirect(url_for('admin.dashboard')))
-
-            # Persist a friendly user cookie for session restore; align with secure settings
-            is_secure = current_app.config.get('SECURITY_SESSION_COOKIE_SECURE', False)
-            response.set_cookie(
-                'user',
-                user,
-                max_age=int(lifetime.total_seconds()),
-                secure=is_secure,
-                httponly=True,
-                samesite='Lax'
-            )
-
-            return response
+            return redirect(url_for('admin.dashboard'))
         else:
             flash(f'Login failed: Invalid email or password for "{email}". '
                   f'Please check your credentials and try again. '
@@ -193,10 +180,8 @@ def logout():
     """User logout."""
     session.pop('user', None)
     session.pop('user_email', None)
-    response = make_response(redirect(url_for('auth.login')))
-    response.set_cookie('user', '', expires=0)
     flash('You have been logged out.', 'info')
-    return response
+    return redirect(url_for('auth.login'))
 
 
 @auth_bp.route('/generate_signup_code', methods=['POST'])

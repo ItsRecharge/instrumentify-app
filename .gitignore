@@ -30,14 +30,18 @@ uploads/
 
 # Python
 __pycache__/
-.venv/
 *.py[cod]
 *$py.class
 *.so
 .Python
-env/
+
+# Virtual environments (all common names)
+.venv/
 venv/
+env/
 ENV/
+.env/
+virtualenv/
 build/
 develop-eggs/
 dist/
@@ -68,6 +72,14 @@ env/
 # OS
 .DS_Store
 Thumbs.db
+
+# Claude Code
+CLAUDE.md
+.claude/
+
+# Claude-generated workspace artifacts (not part of the app)
+graphify-out/
+.chunk*.txt
 
 # Flask
 instance/
