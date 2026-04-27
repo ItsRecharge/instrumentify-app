@@ -136,6 +136,15 @@
                                         <button class="btn btn-sm btn-success check-in-btn" data-uuid="{{ instrument.uuid }}">
                                             <i class="fas fa-check"></i> Check In
                                         </button>
+                                        <button class="btn btn-sm btn-warning renew-btn"
+                                            data-uuid="{{ instrument.uuid }}"
+                                            data-info="{{ instrument.brand }} {{ instrument.instrument_type }}"
+                                            data-student="{{ instrument.student_name or '' }}"
+                                            data-due="{{ instrument.due_date or '' }}"
+                                            data-gradyear="{{ instrument.grad_year or '' }}"
+                                            data-term="{{ instrument.checkout_term or '' }}">
+                                            <i class="fas fa-redo"></i> Renew
+                                        </button>
                                         <a href="{{ url_for('instruments.instrument_history', uuid_code=instrument.uuid) }}" class="btn btn-sm btn-info" target="_blank">
                                             <i class="fas fa-history"></i>
                                         </a>
@@ -320,6 +329,100 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Initialize filter on page load
     filterTable();
+
+    // Renewal modal
+    let renewalUUID = null;
+
+    function openRenewalModal(uuid, instrumentInfo, studentName, currentDue, gradYear, currentTerm) {
+        renewalUUID = uuid;
+        document.getElementById('renewalInstrumentInfo').textContent = instrumentInfo;
+        document.getElementById('renewalStudentName').textContent = studentName || '—';
+        document.getElementById('renewalCurrentDue').textContent = currentDue || '—';
+        document.getElementById('renewalSeniorWarning').style.display = 'none';
+        const termSelect = document.getElementById('renewalTerm');
+        termSelect.value = (currentTerm || '').toLowerCase() || 'school year';
+        fetchNewDueDate();
+        $('#renewalModal').modal('show');
+    }
+
+    function fetchNewDueDate() {
+        const term = document.getElementById('renewalTerm').value;
+        document.getElementById('renewalNewDue').textContent = '…';
+        fetch(`/admin/compute-renewal-date?uuid=${encodeURIComponent(renewalUUID)}&term=${encodeURIComponent(term)}`)
+            .then(r => r.json())
+            .then(data => {
+                document.getElementById('renewalNewDue').textContent = data.due_date || '—';
+            });
+    }
+
+    document.getElementById('renewalTerm').addEventListener('change', fetchNewDueDate);
+
+    tbody.addEventListener('click', function(e) {
+        const btn = e.target.closest('.renew-btn');
+        if (btn) {
+            openRenewalModal(
+                btn.dataset.uuid, btn.dataset.info,
+                btn.dataset.student, btn.dataset.due,
+                btn.dataset.gradyear, btn.dataset.term
+            );
+        }
+    });
+
+    document.getElementById('renewalConfirmBtn').addEventListener('click', function() {
+        const term = document.getElementById('renewalTerm').value;
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+        fetch('/admin/renew-instrument', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+            body: JSON.stringify({ uuid: renewalUUID, new_term: term })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                $('#renewalModal').modal('hide');
+                alert(`Renewal confirmed. New due date: ${data.new_due_date}`);
+                location.reload();
+            } else {
+                document.getElementById('renewalSeniorWarning').style.display = 'block';
+                document.getElementById('renewalSeniorMsg').textContent = data.error || 'Renewal failed.';
+            }
+        });
+    });
 });
 </script>
+
+<!-- Renewal Modal -->
+<div class="modal fade" id="renewalModal" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fas fa-redo"></i> Renew Instrument</h5>
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p id="renewalInstrumentInfo" class="font-weight-bold mb-1"></p>
+                <p class="mb-1">Student: <span id="renewalStudentName"></span></p>
+                <p class="mb-3">Current due date: <span id="renewalCurrentDue"></span></p>
+                <div class="form-group">
+                    <label for="renewalTerm"><strong>New Checkout Term</strong></label>
+                    <select id="renewalTerm" class="form-control">
+                        <option value="school year">School Year</option>
+                        <option value="summer">Summer</option>
+                        <option value="both">Both (Full Year + Summer)</option>
+                    </select>
+                </div>
+                <p class="mb-2">New due date: <strong id="renewalNewDue" class="text-success">—</strong></p>
+                <div id="renewalSeniorWarning" class="alert alert-danger mb-0" style="display:none;">
+                    <i class="fas fa-exclamation-triangle"></i> <span id="renewalSeniorMsg"></span>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="renewalConfirmBtn">
+                    <i class="fas fa-redo"></i> Confirm Renewal
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}

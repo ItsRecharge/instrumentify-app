@@ -1,0 +1,181 @@
+<div class="step-fragment" data-step="2">
+  <div class="step-icon"><i class="fas fa-school"></i></div>
+  <h1 class="step-title">School & Checkout</h1>
+  <p class="step-subtitle">Configure your school calendar, checkout rules, and security settings.</p>
+
+  <div class="error-banner"></div>
+  <form id="step-form" novalidate>
+
+    <div class="field-group">
+      <label class="field-label" for="loan_period_days">
+        Checkout Loan Period (days)
+        <span class="info-icon" data-tooltip="How many days a student can keep an instrument before it's overdue. Default: 90.">ⓘ</span>
+      </label>
+      <input type="number" id="loan_period_days" name="loan_period_days" class="field-input"
+             value="{{ config.get('CHECKOUT_LOAN_PERIOD_DAYS', 90) }}" min="1" max="365">
+      <span class="field-error" id="loan_period_days-error"></span>
+    </div>
+
+    <div class="field-group">
+      <label class="field-label" for="school_year_start">
+        School Year Start (MM-DD)
+        <span class="info-icon" data-tooltip="First day of the school year in MM-DD format. Used to calculate term boundaries. e.g. 08-15">ⓘ</span>
+      </label>
+      <input type="text" id="school_year_start" name="school_year_start" class="field-input"
+             value="{{ config.get('SCHOOL_YEAR_START_MM_DD', '08-15') }}" placeholder="08-15" maxlength="5">
+      <span class="field-error" id="school_year_start-error"></span>
+    </div>
+
+    <div class="field-group">
+      <label class="field-label" for="school_year_end">
+        School Year End (MM-DD)
+        <span class="info-icon" data-tooltip="Last day of the school year in MM-DD format. e.g. 06-15">ⓘ</span>
+      </label>
+      <input type="text" id="school_year_end" name="school_year_end" class="field-input"
+             value="{{ config.get('SCHOOL_YEAR_END_MM_DD', '06-15') }}" placeholder="06-15" maxlength="5">
+      <span class="field-error" id="school_year_end-error"></span>
+    </div>
+
+    <div class="field-group">
+      <label class="field-label" for="graduating_year">
+        Focus Graduating Year
+        <span class="info-icon" data-tooltip="The graduation year shown prominently in check-in workflows. Update each school year.">ⓘ</span>
+      </label>
+      <input type="number" id="graduating_year" name="graduating_year" class="field-input"
+             value="{{ config.get('CHECKIN_GRADUATING_YEAR', 2026) }}" min="2020" max="2040">
+      <span class="field-error" id="graduating_year-error"></span>
+    </div>
+
+    <div class="field-group">
+      <label class="field-label" for="signup_code_expiration">
+        Signup Code Expiration (minutes)
+        <span class="info-icon" data-tooltip="How long a generated signup code is valid. Default: 60 minutes.">ⓘ</span>
+      </label>
+      <input type="number" id="signup_code_expiration" name="signup_code_expiration" class="field-input"
+             value="{{ config.get('SIGNUP_CODE_EXPIRATION_MINUTES', 60) }}" min="5" max="1440">
+      <span class="field-error" id="signup_code_expiration-error"></span>
+    </div>
+
+    <div class="toggle-row">
+      <div>
+        <div class="toggle-label">Return Reminders</div>
+        <div class="toggle-sublabel">Email students before instruments are due</div>
+      </div>
+      <label class="toggle-switch">
+        <input type="checkbox" name="return_reminders_enabled"
+               {% if config.get('CHECKOUT_RETURN_REMINDERS_ENABLED', True) %}checked{% endif %}>
+        <span class="toggle-track"></span>
+      </label>
+    </div>
+
+    <div class="field-group" style="margin-top:12px">
+      <label class="field-label" for="reminder_stages">
+        Reminder Stages (days relative to due date)
+        <span class="info-icon" data-tooltip="Comma-separated. Positive = before due, 0 = day of, negative = overdue. e.g. 7,2,0,-3,-7">ⓘ</span>
+      </label>
+      <input type="text" id="reminder_stages" name="reminder_stages" class="field-input"
+             value="{{ config.get('CHECKOUT_REMINDER_STAGES', [7,2,0,-3,-7])|join(',') }}"
+             placeholder="7,2,0,-3,-7">
+      <span class="field-error" id="reminder_stages-error"></span>
+    </div>
+
+    <div class="field-group">
+      <label class="field-label" for="reminder_send_hour">
+        Reminder Send Hour (0–23)
+        <span class="info-icon" data-tooltip="Hour of day reminders are sent (24-hour clock). 8 = 8am.">ⓘ</span>
+      </label>
+      <input type="number" id="reminder_send_hour" name="reminder_send_hour" class="field-input"
+             value="{{ config.get('CHECKOUT_REMINDER_SEND_HOUR', 8) }}" min="0" max="23">
+      <span class="field-error" id="reminder_send_hour-error"></span>
+    </div>
+
+    <div class="field-divider"></div>
+
+    <button type="button" class="collapsible-trigger" data-target="security-body">
+      <i class="fas fa-chevron-right chevron"></i> Advanced Security Settings
+    </button>
+    <div class="collapsible-body" id="security-body">
+      <div style="padding-top:12px">
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-label">Rate Limiting
+              <span class="info-icon" data-tooltip="Blocks IPs after too many failed login attempts. Recommended on.">ⓘ</span>
+            </div>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" name="rate_limiting_enabled"
+                   {% if config.get('SECURITY_RATE_LIMITING_ENABLED', True) %}checked{% endif %}>
+            <span class="toggle-track"></span>
+          </label>
+        </div>
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-label">CSRF Protection
+              <span class="info-icon" data-tooltip="Protects against cross-site request forgery. Keep on unless you know what you're doing.">ⓘ</span>
+            </div>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" name="csrf_enabled"
+                   {% if config.get('SECURITY_CSRF_ENABLED', True) %}checked{% endif %}>
+            <span class="toggle-track"></span>
+          </label>
+        </div>
+        <div class="field-group" style="margin-top:12px">
+          <label class="field-label" for="password_min_length">
+            Minimum Password Length (user accounts)
+            <span class="info-icon" data-tooltip="For regular user accounts (not admin). Admin password minimum is always 12.">ⓘ</span>
+          </label>
+          <input type="number" id="password_min_length" name="password_min_length" class="field-input"
+                 value="{{ config.get('SECURITY_PASSWORD_MIN_LENGTH', 8) }}" min="6" max="32">
+          <span class="field-error" id="password_min_length-error"></span>
+        </div>
+        <div class="toggle-row">
+          <div><div class="toggle-label">Require Uppercase in User Passwords</div></div>
+          <label class="toggle-switch">
+            <input type="checkbox" name="password_require_uppercase"
+                   {% if config.get('SECURITY_PASSWORD_REQUIRE_UPPERCASE', True) %}checked{% endif %}>
+            <span class="toggle-track"></span>
+          </label>
+        </div>
+        <div class="toggle-row">
+          <div><div class="toggle-label">Require Number in User Passwords</div></div>
+          <label class="toggle-switch">
+            <input type="checkbox" name="password_require_number"
+                   {% if config.get('SECURITY_PASSWORD_REQUIRE_NUMBER', True) %}checked{% endif %}>
+            <span class="toggle-track"></span>
+          </label>
+        </div>
+        <div class="field-group" style="margin-top:12px">
+          <label class="field-label" for="max_upload_size_mb">
+            Max Upload Size (MB)
+            <span class="info-icon" data-tooltip="Maximum size for instrument photo uploads. Default: 50 MB.">ⓘ</span>
+          </label>
+          <input type="number" id="max_upload_size_mb" name="max_upload_size_mb" class="field-input"
+                 value="{{ config.get('SECURITY_MAX_UPLOAD_SIZE_MB', 50) }}" min="1" max="500">
+          <span class="field-error" id="max_upload_size_mb-error"></span>
+        </div>
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-label">Secure Session Cookies (HTTPS only)
+              <span class="info-icon" data-tooltip="Only enable if your server uses HTTPS. Breaks login on plain HTTP.">ⓘ</span>
+            </div>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" name="session_cookie_secure"
+                   {% if config.get('SECURITY_SESSION_COOKIE_SECURE', False) %}checked{% endif %}>
+            <span class="toggle-track"></span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="step-actions">
+      <button type="button" class="btn-back">
+        <i class="fas fa-arrow-left"></i> Back
+      </button>
+      <button type="submit" class="btn-primary">
+        Continue <i class="fas fa-arrow-right"></i>
+      </button>
+    </div>
+  </form>
+</div>

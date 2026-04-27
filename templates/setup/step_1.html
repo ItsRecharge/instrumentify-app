@@ -1,0 +1,84 @@
+<div class="step-fragment" data-step="1">
+  <div class="step-icon"><i class="fas fa-key"></i></div>
+  <h1 class="step-title">Let's get started</h1>
+  <p class="step-subtitle">Set your app identity and secure the admin account.</p>
+
+  <div class="error-banner"></div>
+  <form id="step-form" autocomplete="off" novalidate>
+
+    <div class="field-group">
+      <label class="field-label" for="app_name">
+        App Name
+        <span class="info-icon" data-tooltip="Displayed in the navbar, browser tab, and emails. Usually your school or program name.">ⓘ</span>
+      </label>
+      <input type="text" id="app_name" name="app_name" class="field-input"
+             value="{{ config.get('APP_NAME', 'Instrument Tracking System') }}"
+             placeholder="e.g. Lincoln High Instrument Tracker">
+      <span class="field-error" id="app_name-error"></span>
+    </div>
+
+    <div class="field-group">
+      <label class="field-label" for="secret_key">
+        Secret Key
+        <span class="info-icon" data-tooltip="Random string used to sign session cookies. Generate one — never share it or commit it to version control.">ⓘ</span>
+      </label>
+      <div class="input-with-action">
+        <input type="text" id="secret_key" name="secret_key" class="field-input"
+               value="{{ config.get('SECRET_KEY', '') }}"
+               placeholder="32+ character random string">
+        <button type="button" class="btn-utility" id="generate-secret-btn">
+          <i class="fas fa-sync-alt"></i> Generate
+        </button>
+      </div>
+      <span class="field-error" id="secret_key-error"></span>
+    </div>
+
+    <div class="field-divider"></div>
+
+    <div class="field-group">
+      <label class="field-label" for="admin_email">
+        Admin Email
+        <span class="info-icon" data-tooltip="Your real email address. This is the admin login username. Cannot be admin@example.com.">ⓘ</span>
+      </label>
+      <input type="email" id="admin_email" name="admin_email" class="field-input"
+             placeholder="you@yourschool.edu" autocomplete="off">
+      <span class="field-error" id="admin_email-error"></span>
+    </div>
+
+    <div class="field-group">
+      <label class="field-label" for="password">
+        New Admin Password
+        <span class="info-icon" data-tooltip="Must be 12+ characters with uppercase, lowercase, number, and symbol. Replaces the default ChangeMe123! password.">ⓘ</span>
+      </label>
+      <div class="input-with-action">
+        <input type="password" id="password" name="password" class="field-input"
+               placeholder="Min 12 chars — upper, lower, number, symbol"
+               autocomplete="new-password">
+        <button type="button" class="btn-toggle-pw" data-target="password">
+          <i class="fas fa-eye"></i>
+        </button>
+      </div>
+      <div class="password-strength" id="pw-strength"></div>
+      <span class="field-error" id="password-error"></span>
+    </div>
+
+    <div class="field-group">
+      <label class="field-label" for="confirm_password">Confirm Password</label>
+      <div class="input-with-action">
+        <input type="password" id="confirm_password" name="confirm_password" class="field-input"
+               placeholder="Re-enter your password" autocomplete="new-password">
+        <button type="button" class="btn-toggle-pw" data-target="confirm_password">
+          <i class="fas fa-eye"></i>
+        </button>
+      </div>
+      <span class="field-error" id="confirm_password-error"></span>
+    </div>
+
+    <div class="step-actions">
+      <span></span>
+      <button type="submit" class="btn-primary">
+        Continue <i class="fas fa-arrow-right"></i>
+      </button>
+    </div>
+  </form>
+</div>

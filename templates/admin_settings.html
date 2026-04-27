@@ -331,8 +331,23 @@
                             <input type="text" class="form-control" id="gsFormsId" name="GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID" value="{{ current_settings.GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID }}">
                         </div>
                         <div class="form-group">
-                            <label for="gsFormsSheet">Forms Worksheet Name</label>
+                            <label for="gsFormsSheet">Checkout Form Worksheet Name</label>
                             <input type="text" class="form-control" id="gsFormsSheet" name="GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME" value="{{ current_settings.GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME }}">
+                        </div>
+                        <div class="form-group">
+                            <label for="gsRenewalSheet">Renewal Form Worksheet Name</label>
+                            <input type="text" class="form-control" id="gsRenewalSheet" name="GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME" value="{{ current_settings.GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME or 'Form Responses 2' }}">
+                            <small class="form-text text-muted">Google Sheets worksheet name for renewal request responses (default: "Form Responses 2")</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="studentCheckoutFormUrl">Student Checkout Form URL</label>
+                            <input type="url" class="form-control" id="studentCheckoutFormUrl" name="STUDENT_CHECKOUT_FORM_URL" value="{{ current_settings.STUDENT_CHECKOUT_FORM_URL or '' }}" placeholder="https://forms.gle/...">
+                            <small class="form-text text-muted">Shown as a button in checkout denial emails. Leave blank to omit.</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="studentRenewalFormUrl">Student Renewal Form URL</label>
+                            <input type="url" class="form-control" id="studentRenewalFormUrl" name="STUDENT_RENEWAL_FORM_URL" value="{{ current_settings.STUDENT_RENEWAL_FORM_URL or '' }}" placeholder="https://forms.gle/...">
+                            <small class="form-text text-muted">Shown as a button in denial/rejection emails. Leave blank to omit.</small>
                         </div>
                         <div class="form-group">
                             <label for="gsMode">Backup Mode</label>
@@ -412,6 +427,8 @@
                                     <option value="return_reminder">Student — Return Reminder (upcoming)</option>
                                     <option value="return_reminder_overdue">Student — Return Reminder (overdue)</option>
                                     <option value="return_confirmation">Student — Return Confirmation</option>
+                                    <option value="renewal_notification">Student — Checkout Renewed</option>
+                                    <option value="renewal_rejection">Student — Renewal Rejected</option>
                                 </select>
                             </div>
                             <div class="form-group col-md-3 mb-2">
@@ -656,6 +673,30 @@
                     <p class="setting-description">
                         Show "Are you sure?" confirmation dialogs before delete and other critical actions.
                         Prevents accidental deletions.
+                    </p>
+                </div>
+
+                <!-- Auto-Approve Renewals -->
+                <div class="setting-item">
+                    <div class="setting-header">
+                        <h5 class="setting-title">
+                            <i class="fas fa-redo"></i> Auto-Approve Renewals
+                        </h5>
+                        <div class="setting-toggle">
+                            <div class="custom-control custom-switch">
+                                <input type="checkbox" class="custom-control-input" id="autoRenewEnabled"
+                                       name="auto_renew_enabled"
+                                       {% if feature_settings.auto_renew_enabled %}checked{% endif %}>
+                                <label class="custom-control-label" for="autoRenewEnabled">
+                                    <span class="toggle-on">Enabled</span>
+                                    <span class="toggle-off">Disabled</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                    <p class="setting-description">
+                        Automatically approve renewal requests from verified non-graduating students.
+                        <span class="badge badge-warning">Seniors and unverifiable requests are always auto-rejected.</span>
                     </p>
                 </div>
             </div>

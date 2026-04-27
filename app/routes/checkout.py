@@ -6,7 +6,7 @@ from app.utils.helpers import compute_due_date_for_term
 
 from flask import Blueprint, current_app, request, redirect, url_for, session, flash, render_template, jsonify
 
-from app.models.checkout import CheckoutRequestTracker
+from app.models.checkout import CheckoutRequestTracker, RenewalRequestTracker
 
 
 checkout_bp = Blueprint('checkout', __name__)
@@ -53,10 +53,11 @@ def remind_current_holder(row_number):
     return jsonify({'success': False, 'error': 'Failed to send email'}), 500
 
 
+@checkout_bp.route('/admin/requests')
 @checkout_bp.route('/admin/checkout-requests')
 @checkout_bp.route('/checkout_requests')
 def checkout_requests():
-    """List pending checkout requests from Google Forms."""
+    """List pending checkout requests and renewal requests from Google Forms."""
     if 'user' not in session:
         return redirect(url_for('auth.login'))
 
@@ -64,22 +65,26 @@ def checkout_requests():
         flash('Google Sheets integration is disabled.', 'warning')
         return redirect(url_for('admin.dashboard'))
 
-    requests = current_app.google_sheets.get_checkout_requests(
+    checkout_reqs = current_app.google_sheets.get_checkout_requests(
         current_app.instrument_model,
         include_processed=False,
         use_cache=True,
         cache_ttl=300,
     )
 
+    # Tag each checkout request with its type
+    for r in checkout_reqs:
+        r['type'] = 'checkout'
+
     # Attach parsed Drive file IDs for inline thumbnails
     if current_app.storage_manager:
-        for req in requests:
+        for req in checkout_reqs:
             req['condition_image_ids'] = current_app.storage_manager.extract_file_ids(req.get('condition_images', ''))
 
     if current_app.config.get('EMAIL_ENABLED'):
         admin_emails = current_app.user_model.get_all_emails()
         notify_mode = current_app.config.get('EMAIL_ADMIN_NOTIFICATION_MODE', 'daily_summary')
-        for req in requests:
+        for req in checkout_reqs:
             row_num = req.get('row_number')
             if current_app.email_tracker.was_emailed(row_num):
                 continue
@@ -91,7 +96,44 @@ def checkout_requests():
                 current_app.daily_summary_queue.add_request(row_num, req, datetime.now().date())
                 current_app.email_tracker.mark_emailed(row_num)
 
-    return render_template('checkout_requests.html', requests=requests, config=current_app.config)
+    renewal_reqs = []
+    if current_app.config.get('GOOGLE_SHEETS_ENABLED'):
+        try:
+            renewal_reqs = current_app.google_sheets.get_renewal_requests(
+                current_app.instrument_model,
+                include_processed=False,
+                use_cache=True,
+                cache_ttl=300,
+            )
+            if current_app.storage_manager:
+                for r in renewal_reqs:
+                    r['condition_image_ids'] = current_app.storage_manager.extract_file_ids(
+                        r.get('condition_images', '')
+                    )
+            # Admin notification for new pending renewal requests
+            if current_app.config.get('EMAIL_ENABLED') and hasattr(current_app, 'renewal_email_tracker'):
+                admin_emails = current_app.user_model.get_all_emails()
+                notify_mode = current_app.config.get('EMAIL_ADMIN_NOTIFICATION_MODE', 'daily_summary')
+                for r in renewal_reqs:
+                    rn = r.get('row_number')
+                    if not current_app.renewal_email_tracker.was_emailed(rn):
+                        if notify_mode == 'per_request':
+                            current_app.email_service.send_admin_notification(admin_emails, r)
+                        else:
+                            current_app.daily_summary_queue.add_request(rn, r, datetime.now().date())
+                        current_app.renewal_email_tracker.mark_emailed(rn)
+        except Exception as e:
+            current_app.logger.warning(f'Could not fetch renewal requests: {e}')
+
+    all_requests = checkout_reqs + renewal_reqs
+    all_requests.sort(key=lambda r: r.get('timestamp', ''), reverse=True)
+
+    return render_template(
+        'checkout_requests.html',
+        requests=all_requests,
+        config=current_app.config,
+        auto_renew=current_app.feature_settings.get('auto_renew_enabled', False) if hasattr(current_app, 'feature_settings') else False,
+    )
 
 
 @checkout_bp.route('/admin/checkout-requests/<int:row_number>/approve', methods=['POST'])
@@ -119,6 +161,15 @@ def _tracker():
     return CheckoutRequestTracker(
         os.path.join(current_app.base_dir, current_app.config.get('CHECKOUT_REQUESTS_CSV_FILENAME', 'checkout_requests.csv'))
     )
+
+
+def _renewal_tracker():
+    """Return a RenewalRequestTracker pointed at the renewal CSV."""
+    csv_path = os.path.join(
+        os.path.dirname(current_app.config.get('INSTRUMENTS_CSV', 'data/instruments.csv')),
+        os.path.basename(current_app.config.get('RENEWAL_REQUESTS_CSV_FILENAME', 'data/renewal_requests.csv'))
+    )
+    return RenewalRequestTracker(csv_path)
 
 
 def _handle_approve_checkout(row_number):
@@ -313,4 +364,73 @@ def _handle_deny_checkout(row_number):
         )
 
     flash('✓ Checkout request denied. Student notified by email.', 'info')
+    return redirect(url_for('checkout.checkout_requests'))
+
+
+@checkout_bp.route('/admin/renewal-requests/<int:row>/approve', methods=['POST'])
+def approve_renewal(row):
+    """Approve a pending renewal request from Google Forms."""
+    if 'user' not in session:
+        flash('Please log in.', 'error')
+        return redirect(url_for('auth.login'))
+
+    req = current_app.google_sheets.get_single_renewal_request(row)
+    if not req:
+        flash(f'Renewal request #{row} not found.', 'error')
+        return redirect(url_for('checkout.checkout_requests'))
+
+    if req.get('status') != 'pending':
+        flash('This request was already processed.', 'warning')
+        return redirect(url_for('checkout.checkout_requests'))
+
+    instrument = current_app.instrument_model.get_by_uuid(req.get('uuid', ''))
+    if not instrument or instrument.get('checked_out') != 'Yes':
+        flash('Instrument not found or not checked out.', 'error')
+        _renewal_tracker().save_status(row, 'denied', 'Instrument not found or not checked out.')
+        return redirect(url_for('checkout.checkout_requests'))
+
+    from app.routes.instruments import _perform_renewal
+    success, result = _perform_renewal(
+        instrument,
+        req.get('checkout_term', ''),
+        session.get('user', 'Admin'),
+        req.get('condition_images', ''),
+    )
+    if success:
+        _renewal_tracker().save_status(row, 'approved', f'Approved by {session.get("user")}. New due: {result}')
+        current_app.google_sheets.invalidate_renewal_cache()
+        flash('✓ Renewal approved. Student notified.', 'success')
+    else:
+        flash(f'✗ Renewal failed: {result}', 'error')
+    return redirect(url_for('checkout.checkout_requests'))
+
+
+@checkout_bp.route('/admin/renewal-requests/<int:row>/deny', methods=['POST'])
+def deny_renewal(row):
+    """Deny a pending renewal request from Google Forms."""
+    if 'user' not in session:
+        flash('Please log in.', 'error')
+        return redirect(url_for('auth.login'))
+
+    reason = (request.form.get('reason') or '').strip() or 'Denied by administrator.'
+    req = current_app.google_sheets.get_single_renewal_request(row)
+
+    _renewal_tracker().save_status(row, 'denied', reason)
+    current_app.google_sheets.invalidate_renewal_cache()
+
+    if req and req.get('student_email'):
+        instrument = current_app.instrument_model.get_by_uuid(req.get('uuid', ''))
+        instrument_info = (
+            f"{instrument.get('brand', '')} {instrument.get('instrument_type', '')}".strip()
+            if instrument else req.get('uuid', 'Unknown Instrument')
+        )
+        if hasattr(current_app.email_service, 'send_renewal_rejection'):
+            current_app.email_service.send_renewal_rejection(
+                req['student_email'],
+                req.get('student_name', 'Student'),
+                instrument_info,
+                reason,
+            )
+
+    flash('✓ Renewal request denied. Student notified.', 'info')
     return redirect(url_for('checkout.checkout_requests'))

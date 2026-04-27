@@ -25,6 +25,17 @@ GOOGLE_SHEETS_BACKUP_INTERVAL = 300  # 5 minutes (only for 'timer' mode)
 GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID = GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID
 GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME = 'Form Responses'
 
+# Automatic background refresh of checkout requests from Google Forms
+CHECKOUT_REQUESTS_AUTO_REFRESH_ENABLED = True
+CHECKOUT_REQUESTS_REFRESH_INTERVAL = 30  # seconds
+
+# Google Form renewal requests (same spreadsheet, different worksheet)
+GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME = 'Form Responses 2'
+
+# Automatic background refresh and auto-processing of renewal requests
+RENEWAL_REQUESTS_AUTO_REFRESH_ENABLED = True
+RENEWAL_REQUESTS_REFRESH_INTERVAL = 60  # seconds
+
 # ============================================
 # INTELLIGENT STORAGE MANAGEMENT
 # ============================================
@@ -76,3 +87,20 @@ EMAIL_PASSWORD = 'your-16-char-app-password'
 EMAIL_ADMIN_NOTIFICATION_MODE = 'daily_summary'
 # Local send time for the daily summary (24h clock). Used only when mode = 'daily_summary'.
 EMAIL_DAILY_SUMMARY_HOUR = 18
+
+# ============================================
+# RENEWAL & EXPIRATION REMINDERS
+# ============================================
+# Automatic renewal approval for verified non-senior students
+RENEWAL_AUTO_APPROVAL_ENABLED = True
+
+# Days before expiration to send renewal reminder email
+RENEWAL_REMINDER_DAYS_BEFORE = 7
+
+# Send renewal reminder emails to students before checkout expires
+RENEWAL_REMINDERS_ENABLED = True
+
+# Student-facing form URLs shown as buttons in denial/rejection emails
+# Leave blank to omit buttons from emails
+STUDENT_CHECKOUT_FORM_URL = ''   # Google Form URL for new checkout requests
+STUDENT_RENEWAL_FORM_URL  = ''   # Google Form URL for renewal requests

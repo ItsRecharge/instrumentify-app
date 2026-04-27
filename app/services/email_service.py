@@ -478,6 +478,17 @@ This is an automated notification from {self.app_name}.
             <p>We're sorry, but your instrument checkout request has been <strong>DENIED</strong>.</p>
             {'<p><strong>Reason:</strong> ' + reason + '</p>' if reason else '<p>If you have questions, please contact the music department.</p>'}
             """
+
+        checkout_form_url = self.config.get('STUDENT_CHECKOUT_FORM_URL', '')
+        renewal_form_url = self.config.get('STUDENT_RENEWAL_FORM_URL', '')
+        form_buttons_html = ''
+        if status == 'denied' and (checkout_form_url or renewal_form_url):
+            btns = []
+            if checkout_form_url:
+                btns.append(f'<a href="{checkout_form_url}" style="display:inline-block;margin:8px 6px;padding:10px 20px;background:#28a745;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold;">Submit a New Checkout Request</a>')
+            if renewal_form_url:
+                btns.append(f'<a href="{renewal_form_url}" style="display:inline-block;margin:8px 6px;padding:10px 20px;background:#007bff;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold;">Submit a Renewal Request</a>')
+            form_buttons_html = '<div style="text-align:center;margin-top:24px;">' + ''.join(btns) + '</div>'
         
         return f"""
 <!DOCTYPE html>
@@ -609,8 +620,9 @@ This is an automated notification from {self.app_name}.
                     </div>
                 </div>
             </div>
+            {form_buttons_html}
         </div>
-        
+
         <div class="footer">
             <p><strong>{self.app_name}</strong></p>
             <p>This is an automated notification. Please do not reply to this email.</p>
@@ -689,6 +701,12 @@ If you have questions, please contact the music department.
 Thank you,
 {self.app_name}
 """
+                checkout_form_url = self.config.get('STUDENT_CHECKOUT_FORM_URL', '')
+                renewal_form_url = self.config.get('STUDENT_RENEWAL_FORM_URL', '')
+                if checkout_form_url:
+                    plain_text += f'\nSubmit a new checkout request: {checkout_form_url}'
+                if renewal_form_url:
+                    plain_text += f'\nAlready have an instrument? Submit a renewal: {renewal_form_url}'
             
             # Create message with both plain text and HTML alternatives
             msg = MIMEMultipart('alternative')
@@ -864,9 +882,6 @@ Thank you,
                     <div class="info-value">{due_display}</div>
                 </div>
             </div>
-            <div class="button-container">
-                <a href="{self.app_url}/admin/dashboard" style="display:inline-block;background-color:#2563eb;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#ffffff;padding:12px 28px;text-decoration:none;border-radius:6px;font-weight:600;font-size:14px;">View Details</a>
-            </div>
         </div>
         <div class="footer">
             <p><strong>{self.app_name}</strong></p>
@@ -962,6 +977,109 @@ Thank you,
             return True
         except Exception as e:
             self.logger.error("Failed to send return reminder", exc_info=True)
+            self.logger.error(f"Error message: {e}")
+            return False
+
+    def send_renewal_notification(self, student_email, student_name, instrument_info, new_term, new_due_date):
+        """Notify a student that their instrument checkout has been renewed."""
+        if not self.config.get('EMAIL_ENABLED', False):
+            self.logger.warning("Email notifications disabled")
+            return False
+
+        if not student_email:
+            self.logger.warning("No student email provided for renewal notification")
+            return False
+
+        instrument_brand = instrument_info.get('brand', 'N/A')
+        instrument_type = instrument_info.get('type', 'N/A')
+        uuid = instrument_info.get('uuid', 'N/A')
+
+        if hasattr(new_due_date, 'strftime'):
+            due_display = new_due_date.strftime('%B %d, %Y')
+        else:
+            due_display = str(new_due_date)
+
+        subject = f"Checkout Renewed: {instrument_brand} {instrument_type} — new due {due_display}"
+
+        html_body = f"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: #f5f5f5; margin: 0; padding: 0; color: #333; }}
+        .email-container {{ max-width: 600px; margin: 20px auto; background: white; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); overflow: hidden; }}
+        .header {{ background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); color: white; padding: 28px 20px; text-align: center; }}
+        .header h1 {{ margin: 0; font-size: 22px; }}
+        .content {{ padding: 24px 20px; }}
+        .info-row {{ border-left: 3px solid #2563eb; padding-left: 12px; margin-bottom: 12px; }}
+        .info-label {{ font-size: 12px; font-weight: 600; color: #666; text-transform: uppercase; }}
+        .info-value {{ font-size: 14px; font-weight: 500; margin-top: 2px; }}
+        .footer {{ background: #f8f9fa; padding: 16px; text-align: center; font-size: 12px; color: #666; border-top: 1px solid #e0e0e0; }}
+        .footer p {{ margin: 5px 0; }}
+    </style>
+</head>
+<body>
+    <div class="email-container">
+        <div class="header">
+            <h1>Checkout Renewed</h1>
+        </div>
+        <div class="content">
+            <p>Hello {student_name},</p>
+            <p>Your instrument checkout has been renewed. Here are the updated details:</p>
+            <div class="info-row">
+                <div class="info-label">Instrument</div>
+                <div class="info-value">{instrument_brand} {instrument_type}</div>
+            </div>
+            <div class="info-row">
+                <div class="info-label">UUID / Barcode</div>
+                <div class="info-value" style="font-family: 'Courier New', monospace;">{uuid}</div>
+            </div>
+            <div class="info-row">
+                <div class="info-label">New Term</div>
+                <div class="info-value">{new_term.title()}</div>
+            </div>
+            <div class="info-row">
+                <div class="info-label">New Due Date</div>
+                <div class="info-value">{due_display}</div>
+            </div>
+        </div>
+        <div class="footer">
+            <p><strong>{self.app_name}</strong></p>
+            <p>This is an automated confirmation. Please do not reply to this email.</p>
+            <p style="margin-top:8px;font-size:11px;color:rgba(0,0,0,0.45);">&lt;/&gt; Developed by Neel Bansal</p>
+        </div>
+    </div>
+</body>
+</html>
+"""
+
+        plain_text = f"""Hello {student_name},
+
+Your instrument checkout has been renewed.
+
+Instrument: {instrument_brand} {instrument_type}
+UUID/Barcode: {uuid}
+New Term: {new_term.title()}
+New Due Date: {due_display}
+
+Thank you,
+{self.app_name}
+"""
+
+        try:
+            msg = MIMEMultipart('alternative')
+            msg['From'] = self.address
+            msg['To'] = student_email
+            msg['Subject'] = subject
+            msg.attach(MIMEText(plain_text, 'plain'))
+            msg.attach(MIMEText(html_body, 'html'))
+            self._send_message_with_retry(msg)
+            self.logger.info(f"✓ Renewal notification sent to {student_email}")
+            return True
+        except Exception as e:
+            self.logger.error("Failed to send renewal notification", exc_info=True)
             self.logger.error(f"Error message: {e}")
             return False
 
@@ -1064,6 +1182,86 @@ Thank you,
         except Exception as e:
             self.logger.error("Failed to send return confirmation", exc_info=True)
             self.logger.error(f"Error message: {e}")
+            return False
+
+
+    def send_renewal_rejection(self, student_email, student_name, instrument_info, reason):
+        """Send rejection email to student for a denied renewal request."""
+        if not self.config.get('EMAIL_ENABLED', False):
+            self.logger.warning("Email notifications disabled")
+            return False
+        if not student_email:
+            self.logger.warning(f"No email provided for student {student_name}")
+            return False
+
+        subject = f"Renewal Request — Unable to Process | {self.app_name}"
+        checkout_form_url = self.config.get('STUDENT_CHECKOUT_FORM_URL', '')
+        renewal_form_url = self.config.get('STUDENT_RENEWAL_FORM_URL', '')
+
+        # Build form buttons
+        form_buttons = ''
+        if checkout_form_url or renewal_form_url:
+            btns = []
+            if checkout_form_url:
+                btns.append(f'<a href="{checkout_form_url}" style="display:inline-block;margin:8px 6px;padding:10px 20px;background:#28a745;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold;">Submit a New Checkout Request</a>')
+            if renewal_form_url:
+                btns.append(f'<a href="{renewal_form_url}" style="display:inline-block;margin:8px 6px;padding:10px 20px;background:#007bff;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold;">Submit a Renewal Request</a>')
+            form_buttons = '<div style="text-align:center;margin-top:24px;">' + ''.join(btns) + '</div>'
+
+        html_body = f"""
+<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
+  <div style="background:#dc3545;padding:20px;text-align:center;">
+    <h2 style="color:#fff;margin:0;">Renewal Request — Unable to Process</h2>
+  </div>
+  <div style="padding:24px;background:#fff;">
+    <p>Hello {student_name},</p>
+    <p>We were unable to process your instrument renewal request. Please see the details below.</p>
+    <table style="width:100%;border-collapse:collapse;margin:16px 0;">
+      <tr style="background:#f8f9fa;">
+        <td style="padding:8px 12px;font-weight:bold;width:40%;">Instrument</td>
+        <td style="padding:8px 12px;">{instrument_info}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;font-weight:bold;">Reason</td>
+        <td style="padding:8px 12px;color:#dc3545;">{reason}</td>
+      </tr>
+    </table>
+    <p>If you have questions, please contact the music department directly.</p>
+    {form_buttons}
+  </div>
+  <div style="background:#f8f9fa;padding:12px;text-align:center;">
+    <small style="color:#6c757d;">{self.app_name}</small>
+  </div>
+</div>
+"""
+
+        plain_text = f"""Hello {student_name},
+
+We were unable to process your instrument renewal request.
+
+Instrument: {instrument_info}
+Reason: {reason}
+
+If you have questions, please contact the music department directly.
+"""
+        if checkout_form_url:
+            plain_text += f'\nSubmit a new checkout request: {checkout_form_url}'
+        if renewal_form_url:
+            plain_text += f'\nSubmit a renewal request: {renewal_form_url}'
+        plain_text += f'\n\n{self.app_name}'
+
+        try:
+            msg = MIMEMultipart('alternative')
+            msg['From'] = self.address
+            msg['To'] = student_email
+            msg['Subject'] = subject
+            msg.attach(MIMEText(plain_text, 'plain'))
+            msg.attach(MIMEText(html_body, 'html'))
+            self._send_message_with_retry(msg)
+            self.logger.info(f"Sent renewal rejection to {student_email}")
+            return True
+        except Exception as e:
+            self.logger.error(f"Failed to send renewal rejection to {student_email}: {e}")
             return False
 
 

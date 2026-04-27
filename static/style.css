@@ -788,8 +788,10 @@ textarea.form-control {
 
 .auth-credit {
     text-align: center;
-    margin-top: 0.8rem;
-    color: rgba(16, 33, 41, 0.65);
+    margin: 0;
+    padding: 0.75rem 1.5rem;
+    border-top: 1px solid var(--clr-border);
+    color: rgba(16, 33, 41, 0.55);
     font-size: 0.76rem;
 }
 

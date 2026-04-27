@@ -18,11 +18,31 @@ from datetime import datetime, timedelta
 from flask import Flask, render_template, request, redirect, url_for, session, send_file, jsonify, flash
 from flask_wtf.csrf import CSRFProtect
 
-# Load configuration first
+# Bootstrap config directory before importing — copies config_example/ if config/ is absent
+_APP_DIR = os.path.dirname(os.path.abspath(__file__))
+
+def _bootstrap_config():
+    import shutil
+    config_dir = os.path.join(_APP_DIR, 'config')
+    example_dir = os.path.join(_APP_DIR, 'config_example')
+    expected = [
+        'config.py', 'config_server.py', 'config_security.py',
+        'config_integrations.py', 'config_landing_page.py',
+    ]
+    if not os.path.isdir(config_dir):
+        shutil.copytree(example_dir, config_dir)
+        return
+    for fname in expected:
+        dst = os.path.join(config_dir, fname)
+        if not os.path.exists(dst):
+            shutil.copy2(os.path.join(example_dir, fname), dst)
+
+_bootstrap_config()
+
 try:
     from config import *
 except ImportError:
-    print("ERROR: config.py not found. Please copy config.example.py to config.py and update settings.")
+    print("ERROR: config/ could not be created. Check that config_example/ exists.")
     exit(1)
 
 # Import models
@@ -78,6 +98,10 @@ if SECURITY_SECURE_SESSIONS:
 # ============================================
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+def is_first_run():
+    """Return True if the onboarding wizard has not been completed."""
+    return not os.path.exists(os.path.join(BASE_DIR, 'data', '.initialized'))
 LOGS_DIR = os.path.join(BASE_DIR, 'logs')
 os.makedirs(LOGS_DIR, exist_ok=True)
 
@@ -154,6 +178,8 @@ CSV_FILE = os.path.join(BASE_DIR, USERS_CSV_FILENAME)
 INSTRUMENT_FILE = os.path.join(BASE_DIR, INSTRUMENTS_CSV_FILENAME)
 CHECKOUT_HISTORY_FILE = os.path.join(BASE_DIR, CHECKOUT_HISTORY_FILENAME)
 CHECKOUT_REQUESTS_FILE = os.path.join(BASE_DIR, CHECKOUT_REQUESTS_CSV_FILENAME)
+RENEWAL_REQUESTS_FILE = os.path.join(BASE_DIR, globals().get('RENEWAL_REQUESTS_CSV_FILENAME', 'data/renewal_requests.csv'))
+RENEWAL_EMAILED_FILE = os.path.join(BASE_DIR, globals().get('RENEWAL_EMAILED_CSV_FILENAME', 'data/renewal_emailed.csv'))
 SIGNUP_CODES_FILE = os.path.join(BASE_DIR, SIGNUP_CODES_CSV_FILENAME)
 FEATURE_SETTINGS_FILE = os.path.join(BASE_DIR, 'feature_settings.json')
 AUDIT_LOG_FILE = os.path.join(LOGS_DIR, 'audit.log')
@@ -193,6 +219,7 @@ app.signup_manager = SignupCodeManager(SIGNUP_CODES_FILE, SIGNUP_CODE_EXPIRATION
 # Initialize services
 app.email_service = EmailService(app.config, APP_NAME)
 app.email_tracker = EmailedRequestTracker(EMAILED_REQUESTS_FILE)
+app.renewal_email_tracker = EmailedRequestTracker(RENEWAL_EMAILED_FILE)
 app.return_reminder_tracker = ReturnReminderTracker(RETURN_REMINDERS_FILE)
 app.daily_summary_queue = DailyAdminSummaryQueue(DAILY_ADMIN_SUMMARY_FILE, DAILY_ADMIN_SUMMARY_SENT_FILE)
 app.google_sheets = GoogleSheetsService(app.config, INSTRUMENT_FILE)
@@ -285,6 +312,113 @@ def start_checkout_refresh_timer():
             checkout_refresh_timer.daemon = True
             checkout_refresh_timer.start()
         app.logger.info(f"[Checkout Refresh] Started with interval of {CHECKOUT_REQUESTS_REFRESH_INTERVAL} seconds")
+
+# ============================================
+# RENEWAL REQUEST SCHEDULER
+# ============================================
+
+renewal_refresh_timer = None
+_RENEWAL_REFRESH_INTERVAL = globals().get('RENEWAL_REQUESTS_REFRESH_INTERVAL', 60)
+_RENEWAL_REFRESH_ENABLED = globals().get('RENEWAL_REQUESTS_AUTO_REFRESH_ENABLED', True)
+
+
+def _auto_process_renewal_requests():
+    """Auto-reject invalid/senior requests. Auto-approve valid ones if auto_renew_enabled."""
+    from app.models.checkout import RenewalRequestTracker
+    tracker = RenewalRequestTracker(RENEWAL_REQUESTS_FILE)
+
+    reqs = app.google_sheets.get_renewal_requests(
+        app.instrument_model, include_processed=False, use_cache=False
+    )
+    auto_renew = app.feature_settings.get('auto_renew_enabled', False)
+
+    for req in reqs:
+        instrument = app.instrument_model.get_by_uuid(req.get('uuid', ''))
+
+        if not instrument:
+            rejection = "The instrument UUID you entered was not found in our system."
+        elif instrument.get('checked_out') != 'Yes':
+            rejection = "This instrument is not currently checked out."
+        elif not req.get('email_match'):
+            rejection = "The email address you entered does not match our records for this instrument."
+        elif not req.get('id_match'):
+            rejection = "The student ID you entered does not match our records for this instrument."
+        elif req.get('is_senior'):
+            rejection = "Graduating seniors cannot renew — please return the instrument to the music department."
+        else:
+            rejection = None
+
+        if rejection:
+            tracker.save_status(req['row_number'], 'denied', rejection)
+            instrument_display = (
+                f"{instrument.get('brand', '')} {instrument.get('instrument_type', '')}".strip()
+                if instrument else req.get('uuid', 'Unknown')
+            )
+            try:
+                app.email_service.send_renewal_rejection(
+                    req.get('student_email', ''),
+                    req.get('student_name', 'Student'),
+                    instrument_display,
+                    rejection,
+                )
+            except Exception as email_err:
+                app.logger.warning(f"[Renewal Auto] Could not send rejection email: {email_err}")
+        elif auto_renew:
+            from app.routes.instruments import _perform_renewal
+            success, result = _perform_renewal(
+                instrument,
+                req.get('checkout_term', ''),
+                'Auto-Renewal',
+                req.get('condition_images', ''),
+            )
+            if success:
+                tracker.save_status(req['row_number'], 'approved', f'auto-approved, new due: {result}')
+                app.logger.info(f"[Renewal Auto] Auto-approved row {req['row_number']} for {req.get('uuid')}")
+            else:
+                tracker.save_status(req['row_number'], 'denied', result)
+                instrument_display = f"{instrument.get('brand', '')} {instrument.get('instrument_type', '')}".strip()
+                try:
+                    app.email_service.send_renewal_rejection(
+                        req.get('student_email', ''),
+                        req.get('student_name', 'Student'),
+                        instrument_display,
+                        result,
+                    )
+                except Exception as email_err:
+                    app.logger.warning(f"[Renewal Auto] Could not send rejection email: {email_err}")
+        # else: leave as pending for admin review
+
+    app.google_sheets.invalidate_renewal_cache()
+
+
+def schedule_renewal_refresh():
+    """Periodically poll renewal requests and auto-process them."""
+    global renewal_refresh_timer
+    if GOOGLE_SHEETS_ENABLED and _RENEWAL_REFRESH_ENABLED:
+        try:
+            _auto_process_renewal_requests()
+            app.logger.info(f"[Renewal Refresh] Processed renewal requests at {datetime.now()}")
+        except Exception as e:
+            app.logger.error(f"[Renewal Refresh] Error: {e}", exc_info=True)
+        finally:
+            with _timer_lock:
+                renewal_refresh_timer = threading.Timer(_RENEWAL_REFRESH_INTERVAL, schedule_renewal_refresh)
+                renewal_refresh_timer.daemon = True
+                renewal_refresh_timer.start()
+
+
+def start_renewal_refresh_timer():
+    """Start the renewal refresh timer if configured."""
+    global renewal_refresh_timer
+    if GOOGLE_SHEETS_ENABLED and _RENEWAL_REFRESH_ENABLED:
+        with _timer_lock:
+            if renewal_refresh_timer and renewal_refresh_timer.is_alive():
+                return
+            renewal_refresh_timer = threading.Timer(_RENEWAL_REFRESH_INTERVAL, schedule_renewal_refresh)
+            renewal_refresh_timer.daemon = True
+            renewal_refresh_timer.start()
+        app.logger.info(f"[Renewal Refresh] Started with interval of {_RENEWAL_REFRESH_INTERVAL} seconds")
+
 
 # ============================================
 # RETURN REMINDER SCHEDULER
@@ -521,15 +655,27 @@ def as_datetime(date_string):
 
 @app.before_request
 def check_user_authentication():
-    """Global authentication check before every request."""
+    """Global authentication check. Layer 1 = first-run gate. Layer 2 = normal auth."""
+    # Layer 1: First-run gate — only login and setup routes are accessible
+    if is_first_run():
+        endpoint = request.endpoint or ''
+        allowed = (
+            endpoint.startswith('static') or
+            endpoint in ('auth.login', 'setup.index', 'setup.load_step',
+                         'setup.submit_step', 'setup.status',
+                         'setup.finish', 'setup.generate_secret')
+        )
+        if not allowed:
+            return redirect(url_for('auth.login'))
+        return None
+
+    # Layer 2: Normal auth gate (unchanged from original)
     allowed_routes = ['auth.login', 'auth.signup', 'static', 'index', 'public_catalog', 'catalog', 'features']
-    
-    # Skip auth check for API routes that handle their own authentication
     if request.endpoint and request.endpoint.startswith('api.'):
         return None
-    
     if 'user' not in session:
-        if request.endpoint not in allowed_routes and not (request.endpoint and request.endpoint.startswith('static')):
+        endpoint = request.endpoint or ''
+        if endpoint not in allowed_routes and not endpoint.startswith('static'):
             flash('Please sign in to access that page.', 'info')
             return redirect(url_for('auth.login'))
 
@@ -542,12 +688,14 @@ from app.routes.admin import admin_bp
 from app.routes.instruments import instruments_bp
 from app.routes.checkout import checkout_bp
 from app.routes.api import api_bp
+from app.routes.setup import setup_bp
 
 app.register_blueprint(auth_bp)
 app.register_blueprint(admin_bp)
 app.register_blueprint(instruments_bp)
 app.register_blueprint(checkout_bp)
 app.register_blueprint(api_bp)
+app.register_blueprint(setup_bp)
 
 # ============================================
 # PUBLIC ROUTES
@@ -620,6 +768,7 @@ def internal_server_error(e):
 if __name__ == '__main__':
     start_backup_timer()
     start_checkout_refresh_timer()
+    start_renewal_refresh_timer()
     start_return_reminder_timer()
     start_admin_daily_summary_timer()
     app.run(host='0.0.0.0', port=5001, debug=DEBUG)

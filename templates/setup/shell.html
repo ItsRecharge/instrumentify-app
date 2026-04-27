@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='setup.css') }}">
+  <title>Setup — {{ config.APP_NAME }}</title>
+</head>
+<body class="setup-body">
+
+  <div class="setup-card" id="setup-card">
+    <div class="progress-bar-track">
+      <div class="progress-bar-fill" id="progress-fill"
+           style="width: {{ ((current_step / total_steps) * 100)|int }}%"></div>
+    </div>
+    <div class="step-meta">
+      Step <span id="step-num">{{ current_step }}</span> of {{ total_steps }}
+      &mdash; <span id="step-name"></span>
+    </div>
+    <div class="step-content" id="step-content">
+      <div class="step-loader"><div class="spinner"></div></div>
+    </div>
+  </div>
+
+  <div class="success-overlay" id="success-overlay"></div>
+
+  <script>
+    window.SETUP_CONFIG = {
+      currentStep: {{ current_step }},
+      totalSteps: {{ total_steps }},
+      stepNames: {
+        1: 'Essentials',
+        2: 'School & Checkout',
+        3: 'Email & Integrations',
+        4: 'Branding',
+        5: 'Review & Finish'
+      }
+    };
+  </script>
+  <script src="{{ url_for('static', filename='setup.js') }}"></script>
+</body>
+</html>

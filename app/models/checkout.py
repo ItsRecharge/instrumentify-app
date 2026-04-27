@@ -250,13 +250,13 @@ class SignupCodeManager:
 
 class CheckoutRequestTracker:
     """Track processed checkout requests to prevent reprocessing."""
-    
+
     FIELDNAMES = ['row_number', 'status', 'comment', 'processed_at']
-    
+
     def __init__(self, csv_file):
         self.csv_file = csv_file
         self._ensure_file_exists()
-    
+
     def _ensure_file_exists(self):
         """Create CSV file if it doesn't exist."""
         with locked_file_path(self.csv_file):
@@ -264,7 +264,7 @@ class CheckoutRequestTracker:
                 with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
                     writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
                     writer.writeheader()
-    
+
     def get_all_statuses(self):
         """Load all processed checkout statuses."""
         statuses = {}
@@ -281,9 +281,80 @@ class CheckoutRequestTracker:
         except FileNotFoundError:
             pass
         return statuses
-    
+
     def save_status(self, row_number, status, comment=''):
         """Save checkout request status. Updates existing entry or creates new one."""
+        with locked_file_path(self.csv_file):
+            existing_statuses = self.get_all_statuses()
+
+            if row_number in existing_statuses:
+                rows = []
+                try:
+                    with open(self.csv_file, 'r', encoding='utf-8') as f:
+                        reader = csv.DictReader(f)
+                        for row in reader:
+                            try:
+                                row_num = int(row.get('row_number', '').strip())
+                                if row_num == row_number:
+                                    row['status'] = status
+                                    row['comment'] = comment
+                                    row['processed_at'] = datetime.now().isoformat()
+                                rows.append(row)
+                            except (TypeError, ValueError):
+                                rows.append(row)
+
+                    atomic_write_csv(self.csv_file, self.FIELDNAMES, rows)
+                except Exception as e:
+                    print(f"Error updating status: {e}")
+            else:
+                with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
+                    writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                    if f.tell() == 0:
+                        writer.writeheader()
+                    writer.writerow({
+                        'row_number': row_number,
+                        'status': status,
+                        'comment': comment,
+                        'processed_at': datetime.now().isoformat(),
+                    })
+
+
+class RenewalRequestTracker:
+    """Track processed renewal requests to prevent reprocessing."""
+
+    FIELDNAMES = ['row_number', 'status', 'comment', 'processed_at']
+
+    def __init__(self, csv_file):
+        self.csv_file = csv_file
+        self._ensure_file_exists()
+
+    def _ensure_file_exists(self):
+        """Create CSV file if it doesn't exist."""
+        with locked_file_path(self.csv_file):
+            if not os.path.exists(self.csv_file):
+                with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
+                    writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                    writer.writeheader()
+
+    def get_all_statuses(self):
+        """Load all processed renewal statuses."""
+        statuses = {}
+        try:
+            with locked_file_path(self.csv_file):
+                with open(self.csv_file, 'r', encoding='utf-8') as f:
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        try:
+                            row_num = int(row.get('row_number', '').strip())
+                            statuses[row_num] = row
+                        except (TypeError, ValueError):
+                            continue
+        except FileNotFoundError:
+            pass
+        return statuses
+
+    def save_status(self, row_number, status, comment=''):
+        """Save renewal request status. Updates existing entry or creates new one."""
         with locked_file_path(self.csv_file):
             existing_statuses = self.get_all_statuses()
 

@@ -8,7 +8,7 @@ from datetime import datetime
 from flask import Blueprint, current_app, request, redirect, url_for, session, flash, render_template, jsonify
 from werkzeug.utils import secure_filename
 
-from app.utils.helpers import allowed_file, validate_mime_type, get_dropdown_values, clear_dropdown_cache
+from app.utils.helpers import allowed_file, validate_mime_type, get_dropdown_values, clear_dropdown_cache, compute_due_date_for_term
 from app.utils.security import escape_csv_value, sanitize_notes, validate_uuid
 
 
@@ -341,6 +341,95 @@ def bulk_check_in():
     return jsonify({'success': True, 'count': count})
 
 
+@instruments_bp.route('/admin/compute-renewal-date', methods=['GET'])
+def compute_renewal_date():
+    """Return the computed due date for a given instrument + term (no side effects)."""
+    if 'user' not in session:
+        return jsonify({'error': 'Unauthorized'}), 401
+    uuid_code = request.args.get('uuid', '').strip()
+    term = request.args.get('term', '').strip()
+    instrument = current_app.instrument_model.get_by_uuid(uuid_code)
+    if not instrument or instrument.get('checked_out') != 'Yes':
+        return jsonify({'error': 'Instrument not checked out'})
+    new_due = compute_due_date_for_term(
+        datetime.now(), term, current_app.config,
+        grad_year=instrument.get('grad_year')
+    )
+    return jsonify({'due_date': new_due.isoformat() if new_due else None})
+
+
+@instruments_bp.route('/admin/renew-instrument', methods=['POST'])
+def renew_instrument():
+    """Extend a checked-out instrument's due date in place."""
+    if 'user' not in session:
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 401
+
+    data = request.get_json()
+    uuid_code = (data.get('uuid') or '').strip()
+    new_term = (data.get('new_term') or '').strip()
+    if not uuid_code or not new_term:
+        return jsonify({'success': False, 'error': 'UUID and term are required'})
+
+    instrument = current_app.instrument_model.get_by_uuid(uuid_code)
+    if not instrument:
+        return jsonify({'success': False, 'error': 'Instrument not found'})
+    if instrument.get('checked_out') != 'Yes':
+        return jsonify({'success': False, 'error': 'Instrument is not currently checked out'})
+
+    # Senior restriction: graduating students cannot renew
+    grad_year_val = (instrument.get('grad_year') or '').strip()
+    if grad_year_val:
+        try:
+            focus_grad_year = int(current_app.config.get('CHECKIN_GRADUATING_YEAR') or datetime.now().year)
+            if int(grad_year_val) <= focus_grad_year:
+                return jsonify({
+                    'success': False,
+                    'error': f'Students graduating in {grad_year_val} cannot renew — please check in the instrument instead.'
+                })
+        except (ValueError, TypeError):
+            pass
+
+    new_due = compute_due_date_for_term(
+        datetime.now(), new_term, current_app.config,
+        grad_year=instrument.get('grad_year')
+    )
+    if not new_due:
+        return jsonify({'success': False, 'error': 'Could not compute a due date for the selected term'})
+
+    current_app.instrument_model.update(uuid_code, {
+        'due_date': new_due.isoformat(),
+        'checkout_term': new_term,
+    })
+
+    admin_user = session.get('user', 'Unknown')
+    current_app.checkout_history.add_entry(
+        instrument_uuid=uuid_code,
+        student_name=instrument.get('student_name', ''),
+        student_email=instrument.get('student_email', ''),
+        student_id=instrument.get('student_id', ''),
+        grad_year=instrument.get('grad_year', ''),
+        checkout_term=new_term,
+        condition_images='',
+        action_type='renewal',
+        admin_notes=f'Renewed by {admin_user} — new term: {new_term}, new due: {new_due}',
+    )
+
+    student_email = (instrument.get('student_email') or '').strip()
+    if student_email:
+        instrument_info = {
+            'brand': instrument.get('brand', 'N/A'),
+            'type': instrument.get('instrument_type', 'N/A'),
+            'uuid': uuid_code,
+        }
+        current_app.email_service.send_renewal_notification(
+            student_email, instrument.get('student_name', ''),
+            instrument_info, new_term, new_due
+        )
+
+    current_app.logger.info(f"Instrument {uuid_code} renewed by {admin_user} (term={new_term}, due={new_due})")
+    return jsonify({'success': True, 'new_due_date': new_due.isoformat()})
+
+
 @instruments_bp.route('/backup_instruments', methods=['POST'])
 def backup_instruments():
     """Manual backup to Google Sheets."""
@@ -379,6 +468,133 @@ def restore_instruments():
               'worksheet name, and data format. See logs for details.', 'error')
 
     return redirect(url_for('instruments.list_instruments'))
+
+
+@instruments_bp.route('/admin/renew-instrument', methods=['POST'])
+def renew_instrument():
+    """Renew a checked-out instrument's checkout term via AJAX (admin-initiated)."""
+    if 'user' not in session:
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 401
+
+    data = request.get_json()
+    if not data:
+        return jsonify({'success': False, 'error': 'No JSON body provided'})
+
+    uuid_code = (data.get('uuid') or '').strip()
+    new_term = (data.get('checkout_term') or '').strip()
+
+    if not uuid_code or not new_term:
+        missing = []
+        if not uuid_code:
+            missing.append('uuid')
+        if not new_term:
+            missing.append('checkout_term')
+        return jsonify({'success': False, 'error': f"Missing required fields: {', '.join(missing)}"})
+
+    instrument = current_app.instrument_model.get_by_uuid(uuid_code)
+    if not instrument:
+        return jsonify({'success': False, 'error': f'Instrument not found: {uuid_code}'})
+
+    if instrument.get('checked_out') != 'Yes':
+        return jsonify({'success': False, 'error': 'Instrument is not currently checked out'})
+
+    # Senior restriction: block graduating seniors and already-graduated students
+    grad_year_str = str(instrument.get('grad_year', '')).strip()
+    focus_grad_year_str = str(current_app.config.get('CHECKIN_GRADUATING_YEAR') or '')
+    try:
+        grad_year = int(grad_year_str) if grad_year_str else None
+        focus_grad_year = int(focus_grad_year_str) if focus_grad_year_str else None
+    except (ValueError, TypeError):
+        grad_year = focus_grad_year = None
+    if grad_year is not None and focus_grad_year is not None and grad_year <= focus_grad_year:
+        return jsonify({
+            'success': False,
+            'error': f'Renewal blocked: student is a graduating senior (grad year {grad_year_str}). '
+                     'Please check in the instrument instead.'
+        })
+
+    admin_user = session.get('user', 'Unknown')
+    success, result = _perform_renewal(instrument, new_term, admin_user)
+
+    if success:
+        return jsonify({'success': True, 'new_due_date': result})
+    return jsonify({'success': False, 'error': result})
+
+
+def _perform_renewal(instrument, new_term, admin_user, condition_images=''):
+    """Core renewal logic — update due date, log history, send email notification.
+
+    Args:
+        instrument: Full instrument dict (already fetched from model).
+        new_term: New checkout term string.
+        admin_user: Name of the user performing the renewal (for audit log).
+        condition_images: Optional raw Drive URL string (empty for admin-manual renewals).
+
+    Returns:
+        (True, new_due_date_iso_str) on success, or (False, error_message) on failure.
+    """
+    try:
+        new_due = compute_due_date_for_term(
+            datetime.now(),
+            new_term,
+            current_app.config,
+            grad_year=instrument.get('grad_year'),
+        )
+
+        if new_due is None:
+            return False, 'Could not compute new due date for term.'
+
+        if current_app.storage_manager and condition_images:
+            result = current_app.storage_manager.process_checkout_images(
+                instrument['uuid'], condition_images, current_app.config.get('UPLOAD_FOLDER', 'static/uploads')
+            )
+            local_image_paths = ','.join(result.get('local_paths', []))
+            cloud_file_ids = ','.join(result.get('cloud_file_ids', []))
+            storage_location = result.get('storage_location', 'none')
+        else:
+            local_image_paths = cloud_file_ids = ''
+            storage_location = 'none'
+
+        current_app.instrument_model.update(
+            instrument['uuid'],
+            {'due_date': new_due.isoformat(), 'checkout_term': new_term},
+        )
+
+        current_app.checkout_history.add_entry(
+            instrument_uuid=instrument['uuid'],
+            student_name=instrument.get('student_name', ''),
+            student_email=instrument.get('student_email', ''),
+            student_id=instrument.get('student_id', ''),
+            grad_year=instrument.get('grad_year', ''),
+            checkout_term=new_term,
+            condition_images=condition_images,
+            action_type='renewal',
+            admin_notes=f"Renewed by {admin_user} — new term: {new_term}, new due: {new_due}",
+            local_image_paths=local_image_paths,
+            cloud_file_ids=cloud_file_ids,
+            storage_location=storage_location,
+        )
+
+        student_email = (instrument.get('student_email') or '').strip()
+        if student_email:
+            instrument_info = {
+                'brand': instrument.get('brand', 'N/A'),
+                'type': instrument.get('instrument_type', 'N/A'),
+                'uuid': instrument.get('uuid', ''),
+            }
+            current_app.email_service.send_renewal_notification(
+                student_email,
+                instrument.get('student_name', 'Student'),
+                instrument_info,
+                new_term,
+                new_due,
+            )
+
+        return True, new_due.isoformat()
+
+    except Exception as e:
+        current_app.logger.error(f"_perform_renewal error for {instrument.get('uuid')}: {e}", exc_info=True)
+        return False, str(e)
 
 
 def _handle_add_instrument():

@@ -1,0 +1,185 @@
+<div class="step-fragment" data-step="3">
+  <div class="step-icon"><i class="fas fa-envelope"></i></div>
+  <h1 class="step-title">Email & Integrations</h1>
+  <p class="step-subtitle">Connect email for notifications and Google Sheets for data backup. You can disable either if not needed — but you must complete this step.</p>
+
+  <div class="error-banner"></div>
+  <form id="step-form" novalidate>
+
+    <!-- ── EMAIL ─────────────────────────────────────────────────────────── -->
+    <div class="toggle-row">
+      <div>
+        <div class="toggle-label">Enable Email Notifications</div>
+        <div class="toggle-sublabel">Checkout requests and return reminders via SMTP</div>
+      </div>
+      <label class="toggle-switch">
+        <input type="checkbox" name="email_enabled" id="email_enabled_toggle"
+               {% if config.get('EMAIL_ENABLED', False) %}checked{% endif %}>
+        <span class="toggle-track"></span>
+      </label>
+    </div>
+
+    <div style="margin-top:8px">
+      <div class="field-group">
+        <label class="field-label" for="email_host">
+          SMTP Host
+          <span class="info-icon" data-tooltip="Your email server hostname. For Gmail: smtp.gmail.com">ⓘ</span>
+        </label>
+        <input type="text" id="email_host" name="email_host" class="field-input"
+               value="{{ config.get('EMAIL_HOST', 'smtp.gmail.com') }}" placeholder="smtp.gmail.com">
+        <span class="field-error" id="email_host-error"></span>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="email_port">
+          SMTP Port
+          <span class="info-icon" data-tooltip="587 for TLS/STARTTLS (recommended), 465 for SSL, 25 for unencrypted.">ⓘ</span>
+        </label>
+        <input type="number" id="email_port" name="email_port" class="field-input"
+               value="{{ config.get('EMAIL_PORT', 587) }}" placeholder="587" min="1" max="65535">
+        <span class="field-error" id="email_port-error"></span>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="email_address">
+          Sender Email Address
+          <span class="info-icon" data-tooltip="The email address notifications are sent from. Must match the account for the app password below.">ⓘ</span>
+        </label>
+        <input type="email" id="email_address" name="email_address" class="field-input"
+               value="{{ config.get('EMAIL_ADDRESS', '') }}" placeholder="notify@yourschool.edu">
+        <span class="field-error" id="email_address-error"></span>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="email_password">
+          App Password
+          <span class="info-icon" data-tooltip="For Gmail: generate a 16-char app password at myaccount.google.com/apppasswords. Do NOT use your regular Gmail password.">ⓘ</span>
+        </label>
+        <div class="input-with-action">
+          <input type="password" id="email_password" name="email_password" class="field-input"
+                 value="{{ config.get('EMAIL_PASSWORD', '') }}" placeholder="16-character app password">
+          <button type="button" class="btn-toggle-pw" data-target="email_password">
+            <i class="fas fa-eye"></i>
+          </button>
+        </div>
+        <span class="field-error" id="email_password-error"></span>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="email_admin_notification_mode">
+          Notification Mode
+          <span class="info-icon" data-tooltip="daily_summary = one email per day with all requests bundled. per_request = send an email for every single checkout request.">ⓘ</span>
+        </label>
+        <select id="email_admin_notification_mode" name="email_admin_notification_mode" class="field-input">
+          <option value="daily_summary" {% if config.get('EMAIL_ADMIN_NOTIFICATION_MODE', 'daily_summary') == 'daily_summary' %}selected{% endif %}>Daily Summary</option>
+          <option value="per_request" {% if config.get('EMAIL_ADMIN_NOTIFICATION_MODE') == 'per_request' %}selected{% endif %}>Per Request</option>
+        </select>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="email_daily_summary_hour">
+          Daily Summary Send Hour (0–23)
+          <span class="info-icon" data-tooltip="Hour of day the daily summary email is sent. 18 = 6pm.">ⓘ</span>
+        </label>
+        <input type="number" id="email_daily_summary_hour" name="email_daily_summary_hour" class="field-input"
+               value="{{ config.get('EMAIL_DAILY_SUMMARY_HOUR', 18) }}" min="0" max="23">
+        <span class="field-error" id="email_daily_summary_hour-error"></span>
+      </div>
+    </div>
+
+    <div class="field-divider"></div>
+
+    <!-- ── GOOGLE SHEETS ──────────────────────────────────────────────────── -->
+    <div class="toggle-row">
+      <div>
+        <div class="toggle-label">Enable Google Sheets Integration</div>
+        <div class="toggle-sublabel">Backup inventory and read Google Form checkout responses</div>
+      </div>
+      <label class="toggle-switch">
+        <input type="checkbox" name="google_sheets_enabled" id="sheets_enabled_toggle"
+               {% if config.get('GOOGLE_SHEETS_ENABLED', False) %}checked{% endif %}>
+        <span class="toggle-track"></span>
+      </label>
+    </div>
+
+    <div style="margin-top:8px">
+      <div class="field-group">
+        <label class="field-label">
+          Service Account JSON
+          <span class="info-icon" data-tooltip="Upload your Google service account credentials JSON. It will be saved to the google_ServiceAccount/ folder automatically.">ⓘ</span>
+        </label>
+        <input type="hidden" name="google_sheets_credentials_file" id="google_sheets_credentials_file"
+               value="{{ config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', '') }}">
+        <div class="creds-upload-row">
+          <button type="button" class="btn-upload-creds" id="creds-upload-btn">
+            <i class="fas fa-upload"></i> Upload JSON
+          </button>
+          <span class="creds-upload-status" id="creds-upload-status">
+            {% if config.get('GOOGLE_SHEETS_CREDENTIALS_FILE') %}
+              <i class="fas fa-check-circle" style="color:#34C759"></i> service_account.json
+            {% else %}
+              No file chosen
+            {% endif %}
+          </span>
+          <input type="file" id="creds-file-input" accept=".json"
+                 style="position:absolute;opacity:0;pointer-events:none;width:1px;height:1px">
+        </div>
+        <span class="field-error" id="google_sheets_credentials_file-error"></span>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="google_sheets_backup_spreadsheet_id">
+          Instruments Spreadsheet ID
+          <span class="info-icon" data-tooltip="The ID from the Google Sheets URL: docs.google.com/spreadsheets/d/THIS_PART/edit">ⓘ</span>
+        </label>
+        <input type="text" id="google_sheets_backup_spreadsheet_id" name="google_sheets_backup_spreadsheet_id"
+               class="field-input"
+               value="{{ config.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', '') }}"
+               placeholder="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms">
+        <span class="field-error" id="google_sheets_backup_spreadsheet_id-error"></span>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="google_forms_checkout_spreadsheet_id">
+          Checkout Form Responses Spreadsheet ID
+          <span class="info-icon" data-tooltip="ID of the Google Sheet linked to your checkout Google Form. Can be the same spreadsheet as above.">ⓘ</span>
+        </label>
+        <input type="text" id="google_forms_checkout_spreadsheet_id" name="google_forms_checkout_spreadsheet_id"
+               class="field-input"
+               value="{{ config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', '') }}"
+               placeholder="Same as above or a different sheet ID">
+        <span class="field-error" id="google_forms_checkout_spreadsheet_id-error"></span>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="google_sheets_backup_mode">
+          Backup Mode
+          <span class="info-icon" data-tooltip="on_edit = backup whenever data changes (recommended). timer = every N seconds. manual = only when you click Backup in admin settings.">ⓘ</span>
+        </label>
+        <select id="google_sheets_backup_mode" name="google_sheets_backup_mode" class="field-input">
+          <option value="on_edit" {% if config.get('GOOGLE_SHEETS_BACKUP_MODE', 'on_edit') == 'on_edit' %}selected{% endif %}>On Edit (Recommended)</option>
+          <option value="timer" {% if config.get('GOOGLE_SHEETS_BACKUP_MODE') == 'timer' %}selected{% endif %}>Timer</option>
+          <option value="manual" {% if config.get('GOOGLE_SHEETS_BACKUP_MODE') == 'manual' %}selected{% endif %}>Manual</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="field-divider"></div>
+
+    <!-- ── STORAGE ────────────────────────────────────────────────────────── -->
+    <div class="toggle-row">
+      <div>
+        <div class="toggle-label">Storage Management
+          <span class="info-icon" data-tooltip="Automatically manages instrument images between local disk and Google Drive to optimize storage space.">ⓘ</span>
+        </div>
+        <div class="toggle-sublabel">Hybrid local/Drive image storage with auto-compression</div>
+      </div>
+      <label class="toggle-switch">
+        <input type="checkbox" name="storage_management_enabled"
+               {% if config.get('STORAGE_MANAGEMENT_ENABLED', True) %}checked{% endif %}>
+        <span class="toggle-track"></span>
+      </label>
+    </div>
+
+    <div class="step-actions">
+      <button type="button" class="btn-back">
+        <i class="fas fa-arrow-left"></i> Back
+      </button>
+      <button type="submit" class="btn-primary">
+        Continue <i class="fas fa-arrow-right"></i>
+      </button>
+    </div>
+  </form>
+</div>

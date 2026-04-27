@@ -1,6 +1,7 @@
 """Authentication routes - login, signup, logout."""
 
-from flask import Blueprint, request, redirect, url_for, session, flash, render_template
+import os
+from flask import Blueprint, request, redirect, url_for, session, flash, render_template, current_app
 from datetime import timedelta
 
 from app.utils.security import is_valid_email, is_valid_password, rate_limit, validate_name
@@ -38,6 +39,9 @@ def _handle_login():
     from app.models.user import UserModel
     
     if 'user' in session:
+        marker = os.path.join(current_app.base_dir, 'data', '.initialized')
+        if not os.path.exists(marker):
+            return redirect(url_for('setup.index'))
         flash('You are already signed in.', 'info')
         return redirect(url_for('admin.dashboard'))
     
@@ -72,6 +76,9 @@ def _handle_login():
             current_app.permanent_session_lifetime = lifetime
 
             flash(f'Welcome back, {user}!', 'success')
+            marker = os.path.join(current_app.base_dir, 'data', '.initialized')
+            if not os.path.exists(marker):
+                return redirect(url_for('setup.index'))
             return redirect(url_for('admin.dashboard'))
         else:
             flash(f'Login failed: Invalid email or password for "{email}". '

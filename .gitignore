@@ -79,6 +79,8 @@ CLAUDE.md
 
 # Claude-generated workspace artifacts (not part of the app)
 graphify-out/
+docs/superpowers/
+tests/
 .chunk*.txt
 
 # Flask
@@ -91,3 +93,4 @@ instance/
 
 # Uploads (optional - keep if you want to version control upload structure)
 # static/uploads/
+.worktrees/

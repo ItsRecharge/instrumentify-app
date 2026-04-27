@@ -57,7 +57,8 @@ class FeatureSettings:
         'csv_formula_escaping_enabled': True,
         'export_functionality_enabled': True,
         'activity_metrics_enabled': True,
-        'confirmation_dialogs_enabled': True
+        'confirmation_dialogs_enabled': True,
+        'auto_renew_enabled': False,
     }
     
     def __init__(self, settings_file):

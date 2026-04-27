@@ -33,8 +33,8 @@
             <a href="/admin/check-in" class="sidebar-menu-item {% if '/check-in' in request.path %}active{% endif %}">
                 <i class="fas fa-sign-in-alt"></i> <span>Check In</span>
             </a>
-            <a href="/admin/checkout-requests" class="sidebar-menu-item {% if '/checkout-requests' in request.path %}active{% endif %}">
-                <i class="fas fa-clipboard-check"></i> <span>Checkout Requests</span>
+            <a href="/admin/checkout-requests" class="sidebar-menu-item {% if '/checkout-requests' in request.path or '/renewal-requests' in request.path %}active{% endif %}">
+                <i class="fas fa-clipboard-check"></i> <span>Requests</span>
             </a>
             <a href="/admin/manual-checkout" class="sidebar-menu-item {% if '/manual-checkout' in request.path %}active{% endif %}">
                 <i class="fas fa-hand-holding"></i> <span>Manual Checkout</span>

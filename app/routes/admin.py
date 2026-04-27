@@ -90,7 +90,8 @@ def settings():
             'csv_formula_escaping_enabled',
             'export_functionality_enabled',
             'activity_metrics_enabled',
-            'confirmation_dialogs_enabled'
+            'confirmation_dialogs_enabled',
+            'auto_renew_enabled',
         ]
         
         new_settings = {field: field in request.form for field in feature_fields}
@@ -128,6 +129,9 @@ def settings():
             'GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME': _get_str('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', current_app.config.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', '')),
             'GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID': _get_str('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', current_app.config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', '')),
             'GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME': _get_str('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', current_app.config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', '')),
+            'GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME': _get_str('GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME', current_app.config.get('GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME', 'Form Responses 2')),
+            'STUDENT_CHECKOUT_FORM_URL': _get_str('STUDENT_CHECKOUT_FORM_URL', current_app.config.get('STUDENT_CHECKOUT_FORM_URL', '')),
+            'STUDENT_RENEWAL_FORM_URL': _get_str('STUDENT_RENEWAL_FORM_URL', current_app.config.get('STUDENT_RENEWAL_FORM_URL', '')),
             'GOOGLE_SHEETS_CREDENTIALS_FILE': _get_str('GOOGLE_SHEETS_CREDENTIALS_FILE', current_app.config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', '')),
             # Storage management
             'STORAGE_MANAGEMENT_ENABLED': 'STORAGE_MANAGEMENT_ENABLED' in request.form,
@@ -416,6 +420,15 @@ def test_email():
             )
         elif email_type == 'return_confirmation':
             ok = email_service.send_return_confirmation(recipient, 'Test Student', sample_instrument)
+        elif email_type == 'renewal_notification':
+            from datetime import timedelta
+            new_due = datetime.now().date() + timedelta(days=180)
+            ok = email_service.send_renewal_notification(recipient, 'Test Student', sample_instrument, 'school year', new_due)
+        elif email_type == 'renewal_rejection':
+            ok = email_service.send_renewal_rejection(
+                recipient, 'Test Student', 'Yamaha Trumpet',
+                'Graduating seniors cannot renew — please return the instrument to the music department.'
+            )
         else:
             return jsonify({'success': False, 'error': f'Unknown email type: {email_type}'})
     except Exception as e:

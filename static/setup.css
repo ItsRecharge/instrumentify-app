@@ -1,0 +1,449 @@
+/* ─── Reset & Base ─────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #F5F5F7;
+  --card: #FFFFFF;
+  --radius-card: 18px;
+  --radius-input: 10px;
+  --radius-btn: 980px;
+  --accent: #0071E3;
+  --accent-hover: #0077ED;
+  --accent-ring: rgba(0, 113, 227, 0.18);
+  --danger: #FF3B30;
+  --success: #34C759;
+  --text-primary: #1D1D1F;
+  --text-secondary: #6E6E73;
+  --border: #D2D2D7;
+  --border-focus: #0071E3;
+  --shadow-card: 0 4px 24px rgba(0,0,0,0.08);
+  --ease: cubic-bezier(0.25, 0.1, 0.25, 1.0);
+}
+
+body.setup-body {
+  min-height: 100vh;
+  background: var(--bg);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI",
+               Helvetica, Arial, sans-serif;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+/* ─── Card ──────────────────────────────────────────────────────────────────── */
+.setup-card {
+  background: var(--card);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  width: 100%;
+  max-width: 520px;
+  overflow: hidden;
+  animation: cardIn 300ms var(--ease) both;
+}
+
+@keyframes cardIn {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ─── Progress Bar ───────────────────────────────────────────────────────────── */
+.progress-bar-track {
+  height: 4px;
+  background: #E5E5EA;
+  width: 100%;
+}
+.progress-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 400ms ease;
+}
+
+/* ─── Step Meta ──────────────────────────────────────────────────────────────── */
+.step-meta {
+  padding: 10px 40px 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  letter-spacing: 0.01em;
+}
+
+/* ─── Step Content ───────────────────────────────────────────────────────────── */
+.step-content {
+  padding: 32px 40px 40px;
+  position: relative;
+  min-height: 200px;
+}
+
+/* ─── Step Fragment Transitions ──────────────────────────────────────────────── */
+.step-fragment {
+  animation: stepIn 280ms var(--ease) both;
+}
+@keyframes stepIn {
+  from { opacity: 0; transform: translateX(24px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.step-fragment.exit-left {
+  animation: stepExitLeft 200ms var(--ease) both;
+}
+@keyframes stepExitLeft {
+  from { opacity: 1; transform: translateX(0); }
+  to   { opacity: 0; transform: translateX(-24px); }
+}
+.step-fragment.exit-right {
+  animation: stepExitRight 200ms var(--ease) both;
+}
+@keyframes stepExitRight {
+  from { opacity: 1; transform: translateX(0); }
+  to   { opacity: 0; transform: translateX(24px); }
+}
+.step-fragment.enter-left {
+  animation: stepEnterLeft 280ms var(--ease) both;
+}
+@keyframes stepEnterLeft {
+  from { opacity: 0; transform: translateX(-24px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+/* ─── Step Header ────────────────────────────────────────────────────────────── */
+.step-icon {
+  width: 48px; height: 48px;
+  border-radius: 12px;
+  background: rgba(0,113,227,0.1);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px; color: var(--accent);
+  margin-bottom: 16px;
+  animation: staggerIn 300ms var(--ease) 40ms both;
+}
+.step-title {
+  font-size: 22px; font-weight: 600;
+  letter-spacing: -0.3px;
+  margin-bottom: 6px;
+  animation: staggerIn 300ms var(--ease) 80ms both;
+}
+.step-subtitle {
+  font-size: 14px; color: var(--text-secondary);
+  line-height: 1.5; margin-bottom: 24px;
+  animation: staggerIn 300ms var(--ease) 120ms both;
+}
+@keyframes staggerIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ─── Form Fields ────────────────────────────────────────────────────────────── */
+.field-group {
+  margin-bottom: 18px;
+}
+.field-label {
+  display: block;
+  font-size: 13px; font-weight: 500;
+  margin-bottom: 6px; color: var(--text-primary);
+}
+.field-input {
+  width: 100%; padding: 10px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-input);
+  font-size: 15px; color: var(--text-primary);
+  background: #fff;
+  outline: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.field-input:focus {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+.field-input.is-valid { border-color: var(--success); }
+.field-input.is-error { border-color: var(--danger); }
+
+select.field-input {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%236E6E73' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 36px;
+}
+
+.field-error {
+  display: block; font-size: 12px;
+  color: var(--danger); margin-top: 4px;
+  min-height: 16px;
+}
+.field-error:empty { display: none; }
+
+.field-divider {
+  height: 1px; background: #F2F2F7;
+  margin: 22px 0;
+}
+
+/* ─── Input + Action Button Row ──────────────────────────────────────────────── */
+.input-with-action {
+  display: flex; gap: 8px; align-items: stretch;
+}
+.input-with-action .field-input { flex: 1; }
+
+.btn-utility {
+  padding: 10px 14px;
+  border: 1.5px solid var(--accent);
+  border-radius: var(--radius-input);
+  background: transparent; color: var(--accent);
+  font-size: 13px; font-weight: 500; cursor: pointer;
+  white-space: nowrap;
+  transition: background 150ms ease, color 150ms ease;
+}
+.btn-utility:hover { background: var(--accent); color: #fff; }
+
+.btn-toggle-pw {
+  padding: 0 12px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-input);
+  background: transparent; color: var(--text-secondary);
+  cursor: pointer; font-size: 14px;
+  transition: border-color 150ms ease, color 150ms ease;
+}
+.btn-toggle-pw:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ─── Apple Toggle Switch ────────────────────────────────────────────────────── */
+.toggle-row {
+  display: flex; align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+}
+.toggle-label { font-size: 14px; color: var(--text-primary); font-weight: 500; }
+.toggle-sublabel { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.toggle-switch { position: relative; display: inline-block; width: 44px; height: 26px; flex-shrink: 0; }
+.toggle-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.toggle-track {
+  position: absolute; inset: 0;
+  background: #D1D1D6; border-radius: 13px;
+  cursor: pointer;
+  transition: background 200ms ease;
+}
+.toggle-track::after {
+  content: '';
+  position: absolute; top: 3px; left: 3px;
+  width: 20px; height: 20px;
+  background: #fff; border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+  transition: transform 200ms var(--ease);
+}
+.toggle-switch input:checked + .toggle-track { background: var(--accent); }
+.toggle-switch input:checked + .toggle-track::after { transform: translateX(18px); }
+
+/* ─── Info Tooltip ───────────────────────────────────────────────────────────── */
+.info-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px;
+  font-size: 11px; color: var(--text-secondary);
+  cursor: help; position: relative; margin-left: 4px;
+  vertical-align: middle;
+}
+.info-icon::after {
+  content: attr(data-tooltip);
+  position: absolute; bottom: calc(100% + 8px); left: 50%;
+  transform: translateX(-50%);
+  background: #1D1D1F; color: #fff;
+  font-size: 12px; font-weight: 400;
+  padding: 8px 12px; border-radius: 8px;
+  white-space: pre-wrap; max-width: 240px;
+  line-height: 1.4; text-align: left;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+  opacity: 0; pointer-events: none;
+  transition: opacity 150ms ease;
+  z-index: 100;
+}
+.info-icon:hover::after { opacity: 1; }
+
+/* ─── Password Strength Bar ──────────────────────────────────────────────────── */
+.password-strength {
+  height: 3px; border-radius: 2px;
+  background: #E5E5EA; margin-top: 6px; overflow: hidden;
+}
+.password-strength::after {
+  content: ''; display: block; height: 100%; border-radius: 2px;
+  transition: width 200ms ease, background 200ms ease;
+  width: var(--pw-strength, 0%);
+  background: var(--pw-color, #E5E5EA);
+}
+
+/* ─── Collapsible Advanced Section ──────────────────────────────────────────── */
+.collapsible-trigger {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--accent);
+  cursor: pointer; padding: 8px 0;
+  user-select: none; border: none; background: none;
+  font-weight: 500; width: 100%; text-align: left;
+}
+.collapsible-trigger .chevron { transition: transform 200ms ease; font-size: 11px; }
+.collapsible-trigger.open .chevron { transform: rotate(90deg); }
+.collapsible-body { overflow: hidden; max-height: 0; transition: max-height 300ms var(--ease); }
+.collapsible-body.open { max-height: 1200px; }
+
+/* ─── Buttons ────────────────────────────────────────────────────────────────── */
+.step-actions {
+  display: flex; align-items: center;
+  justify-content: space-between;
+  margin-top: 28px; gap: 12px;
+}
+.btn-primary {
+  padding: 12px 28px;
+  background: var(--accent); color: #fff;
+  border: none; border-radius: var(--radius-btn);
+  font-size: 15px; font-weight: 500;
+  cursor: pointer; white-space: nowrap;
+  transition: background 150ms ease, transform 80ms ease, box-shadow 150ms ease;
+  box-shadow: 0 2px 8px rgba(0,113,227,0.25);
+  display: inline-flex; align-items: center; gap: 8px;
+}
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-primary:active { transform: scale(0.97); }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+.btn-back {
+  padding: 10px 0; background: none; border: none;
+  color: var(--text-secondary); font-size: 14px;
+  cursor: pointer; display: flex; align-items: center; gap: 6px;
+}
+.btn-back:hover { color: var(--text-primary); }
+
+.btn-skip {
+  padding: 10px 0; background: none; border: none;
+  color: var(--text-secondary); font-size: 14px;
+  cursor: pointer; margin-left: auto;
+}
+.btn-skip:hover { color: var(--text-primary); }
+
+/* ─── Error Banner ───────────────────────────────────────────────────────────── */
+.error-banner {
+  background: rgba(255,59,48,0.08);
+  border: 1px solid rgba(255,59,48,0.25);
+  border-radius: 10px; padding: 10px 14px;
+  font-size: 13px; color: var(--danger);
+  margin-bottom: 16px; display: none;
+}
+.error-banner.visible { display: block; }
+
+/* ─── Shake ──────────────────────────────────────────────────────────────────── */
+@keyframes shake {
+  0%,100% { transform: translateX(0); }
+  20%      { transform: translateX(-6px); }
+  40%      { transform: translateX(6px); }
+  60%      { transform: translateX(-4px); }
+  80%      { transform: translateX(4px); }
+}
+.shake { animation: shake 400ms var(--ease); }
+
+/* ─── Spinner ────────────────────────────────────────────────────────────────── */
+.step-loader {
+  display: flex; align-items: center; justify-content: center;
+  padding: 48px;
+}
+.spinner {
+  width: 24px; height: 24px;
+  border: 2.5px solid #E5E5EA;
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 600ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ─── Review Step (step 5) ───────────────────────────────────────────────────── */
+.review-section { margin-bottom: 20px; }
+.review-section-title {
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+.review-row {
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding: 6px 0; border-bottom: 1px solid #F2F2F7;
+  font-size: 14px;
+}
+.review-row:last-child { border-bottom: none; }
+.review-key { color: var(--text-secondary); flex-shrink: 0; margin-right: 12px; }
+.review-val {
+  font-weight: 500; max-width: 65%; text-align: right;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* ─── Success Overlay ────────────────────────────────────────────────────────── */
+.success-overlay {
+  position: fixed; inset: 0;
+  background: #fff;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  opacity: 0; pointer-events: none;
+  transition: opacity 400ms ease;
+  z-index: 999;
+}
+.success-overlay.visible { opacity: 1; pointer-events: all; }
+.success-check {
+  width: 72px; height: 72px;
+  border-radius: 50%;
+  background: rgba(52,199,89,0.12);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 32px; color: var(--success);
+  margin-bottom: 24px;
+  animation: checkPop 400ms var(--ease) 200ms both;
+}
+@keyframes checkPop {
+  from { transform: scale(0.6); opacity: 0; }
+  to   { transform: scale(1); opacity: 1; }
+}
+.success-title {
+  font-size: 28px; font-weight: 600;
+  letter-spacing: -0.4px; margin-bottom: 8px;
+  animation: staggerIn 300ms var(--ease) 400ms both;
+}
+.success-subtitle {
+  font-size: 15px; color: var(--text-secondary);
+  animation: staggerIn 300ms var(--ease) 500ms both;
+}
+
+/* ─── Credentials Upload ──────────────────────────────────────────────────────── */
+.creds-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.btn-upload-creds {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1.5px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 150ms var(--ease), color 150ms var(--ease);
+  white-space: nowrap;
+}
+.btn-upload-creds:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+}
+.btn-upload-creds:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.creds-upload-status {
+  font-size: 13px;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ─── Responsive ─────────────────────────────────────────────────────────────── */
+@media (max-width: 560px) {
+  .step-content { padding: 24px 24px 32px; }
+  .step-meta { padding: 10px 24px 0; }
+  .step-title { font-size: 19px; }
+}
