@@ -158,6 +158,36 @@
 
     <div class="field-divider"></div>
 
+    <!-- ── STUDENT-FACING FORM URLS ───────────────────────────────────────── -->
+    <div style="margin-top:8px">
+      <h3 style="margin:0 0 8px 0;font-size:16px;font-weight:600;">Student-Facing Form Links</h3>
+      <p class="step-subtitle" style="margin:0 0 16px 0;">
+        URLs to your Google Forms for new checkout and renewal requests. When set,
+        these appear as buttons in denial / rejection emails so students can resubmit
+        directly. Leave blank to omit a button.
+      </p>
+      <div class="field-group">
+        <label class="field-label" for="student_checkout_form_url">
+          Checkout Request Form URL
+          <span class="info-icon" data-tooltip="Google Form URL students use to request a new instrument checkout. Shown as a button in checkout-denial emails.">ⓘ</span>
+        </label>
+        <input type="url" id="student_checkout_form_url" name="student_checkout_form_url" class="field-input"
+               value="{{ config.get('STUDENT_CHECKOUT_FORM_URL', '') }}" placeholder="https://forms.gle/...">
+        <span class="field-error" id="student_checkout_form_url-error"></span>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="student_renewal_form_url">
+          Renewal Request Form URL
+          <span class="info-icon" data-tooltip="Google Form URL students use to request a renewal of an existing checkout. Shown as a button in renewal-rejection emails.">ⓘ</span>
+        </label>
+        <input type="url" id="student_renewal_form_url" name="student_renewal_form_url" class="field-input"
+               value="{{ config.get('STUDENT_RENEWAL_FORM_URL', '') }}" placeholder="https://forms.gle/...">
+        <span class="field-error" id="student_renewal_form_url-error"></span>
+      </div>
+    </div>
+
+    <div class="field-divider"></div>
+
     <!-- ── STORAGE ────────────────────────────────────────────────────────── -->
     <div class="toggle-row">
       <div>

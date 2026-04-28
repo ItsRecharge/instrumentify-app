@@ -134,8 +134,10 @@
     </div>
 </div>
 
+{% endblock %}
+
+{% block modals %}
 {% if config.get('GOOGLE_SHEETS_ENABLED', False) %}
-<!-- Restore confirmation modal with countdown -->
 <div class="modal fade" id="restoreModal" tabindex="-1" role="dialog" aria-labelledby="restoreModalLabel" aria-hidden="true">
     <div class="modal-dialog" role="document">
         <div class="modal-content">

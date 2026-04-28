@@ -20,10 +20,19 @@ def _replace_value(content, key, value):
     that pre-date a config_example update are handled transparently.
     """
     pattern = rf'^({re.escape(key)}\s*=\s*)(.+)$'
-    replacement = f'{key} = {repr(value)}'
-    new_content, count = re.subn(pattern, replacement, content, flags=re.MULTILINE)
+    # A callable replacement avoids re.sub interpreting backslash sequences
+    # (e.g. \n, \g) inside repr(value). Without this, a value containing
+    # a newline would be written back as a literal newline and break the
+    # file's syntax.
+    new_line_value = repr(value)
+    new_content, count = re.subn(
+        pattern,
+        lambda m, v=new_line_value, k=key: f'{k} = {v}',
+        content,
+        flags=re.MULTILINE,
+    )
     if count == 0:
-        new_content = content.rstrip('\n') + f'\n{key} = {repr(value)}\n'
+        new_content = content.rstrip('\n') + f'\n{key} = {new_line_value}\n'
     return new_content
 
 
@@ -109,8 +118,15 @@ def write_config_integrations(email_enabled, email_host, email_port, email_addre
                                google_sheets_backup_spreadsheet_id,
                                google_sheets_backup_mode, google_sheets_backup_interval,
                                google_forms_checkout_spreadsheet_id,
-                               storage_management_enabled):
-    """Write email/sheets/storage settings to config_integrations.py."""
+                               storage_management_enabled,
+                               student_checkout_form_url='',
+                               student_renewal_form_url=''):
+    """Write email/sheets/storage settings to config_integrations.py.
+
+    `student_*_form_url` are optional — when set, the email service shows a
+    button linking to that Google Form in denial/rejection emails. Defaults
+    to empty string so older callers without these kwargs keep working.
+    """
     content = _read('config_integrations.py')
     content = _replace_value(content, 'EMAIL_ENABLED', email_enabled)
     content = _replace_value(content, 'EMAIL_HOST', email_host)
@@ -126,6 +142,8 @@ def write_config_integrations(email_enabled, email_host, email_port, email_addre
     content = _replace_value(content, 'GOOGLE_SHEETS_BACKUP_INTERVAL', google_sheets_backup_interval)
     content = _replace_value(content, 'GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', google_forms_checkout_spreadsheet_id)
     content = _replace_value(content, 'STORAGE_MANAGEMENT_ENABLED', storage_management_enabled)
+    content = _replace_value(content, 'STUDENT_CHECKOUT_FORM_URL', student_checkout_form_url)
+    content = _replace_value(content, 'STUDENT_RENEWAL_FORM_URL', student_renewal_form_url)
     _write('config_integrations.py', content)
 
 

@@ -40,10 +40,26 @@ def _bootstrap_config():
 _bootstrap_config()
 
 try:
-    from config import *
-except ImportError:
+    # Load config/config.py directly to avoid requiring config/__init__.py
+    # when /app/config is mounted from a host path.
+    import importlib
+
+    _config_module = importlib.import_module("config.config")
+    for _name in dir(_config_module):
+        if _name.isupper():
+            globals()[_name] = getattr(_config_module, _name)
+except Exception:
     print("ERROR: config/ could not be created. Check that config_example/ exists.")
     exit(1)
+
+# Allow secrets to be overridden by environment variables without editing
+# config files. Keeps the on-disk config single-line (so the admin settings
+# page can persist edits via regex) while still letting production deployments
+# inject credentials through the environment.
+for _env_key in ('GOOGLE_SHEETS_CREDENTIALS_FILE', 'EMAIL_ADDRESS', 'EMAIL_PASSWORD'):
+    _env_val = os.environ.get(_env_key)
+    if _env_val:
+        globals()[_env_key] = _env_val
 
 # Import models
 from app.models.user import UserModel
@@ -141,10 +157,16 @@ app.logger.addHandler(error_handler)
 app.logger.addHandler(console_handler)
 
 # Configure email logger
+# Don't propagate to root and don't double-attach the main handler — without
+# these, every email log line ends up in app.log twice (once from the email
+# logger, once via root after propagation).
+# Also attach error_handler so SMTP failures show up in errors.log, not just
+# email.log (otherwise the dedicated errors log misses email outages).
 email_logger = logging.getLogger('email')
 email_logger.setLevel(logging.DEBUG)
 email_logger.addHandler(email_handler)
-email_logger.addHandler(main_handler)
+email_logger.addHandler(error_handler)
+email_logger.propagate = False
 
 app.logger.info("="*80)
 app.logger.info("=== APPLICATION STARTED (REFACTORED) ===")
@@ -216,13 +238,22 @@ app.instrument_model = InstrumentModel(INSTRUMENT_FILE, app.config)
 app.checkout_history = CheckoutHistory(CHECKOUT_HISTORY_FILE)
 app.signup_manager = SignupCodeManager(SIGNUP_CODES_FILE, SIGNUP_CODE_EXPIRATION_MINUTES)
 
+# Password-reset tokens. Stored as SHA-256 hashes alongside email + expiry.
+from app.services.password_reset import PasswordResetTokenManager
+PASSWORD_RESET_TOKENS_FILE = os.path.join(BASE_DIR, 'data', 'password_reset_tokens.csv')
+PASSWORD_RESET_EXPIRATION_MINUTES = int(globals().get('PASSWORD_RESET_EXPIRATION_MINUTES', 60))
+app.config['PASSWORD_RESET_EXPIRATION_MINUTES'] = PASSWORD_RESET_EXPIRATION_MINUTES
+app.password_reset_manager = PasswordResetTokenManager(
+    PASSWORD_RESET_TOKENS_FILE, expiration_minutes=PASSWORD_RESET_EXPIRATION_MINUTES,
+)
+
 # Initialize services
 app.email_service = EmailService(app.config, APP_NAME)
 app.email_tracker = EmailedRequestTracker(EMAILED_REQUESTS_FILE)
 app.renewal_email_tracker = EmailedRequestTracker(RENEWAL_EMAILED_FILE)
 app.return_reminder_tracker = ReturnReminderTracker(RETURN_REMINDERS_FILE)
 app.daily_summary_queue = DailyAdminSummaryQueue(DAILY_ADMIN_SUMMARY_FILE, DAILY_ADMIN_SUMMARY_SENT_FILE)
-app.google_sheets = GoogleSheetsService(app.config, INSTRUMENT_FILE)
+app.google_sheets = GoogleSheetsService(app.config, INSTRUMENT_FILE, instrument_model=app.instrument_model)
 app.audit_logger = AuditLogger(AUDIT_LOG_FILE)
 app.feature_settings = FeatureSettings(FEATURE_SETTINGS_FILE)
 
@@ -339,16 +370,29 @@ def _auto_process_renewal_requests():
             rejection = "The instrument UUID you entered was not found in our system."
         elif instrument.get('checked_out') != 'Yes':
             rejection = "This instrument is not currently checked out."
-        elif not req.get('email_match'):
+        elif req.get('email_match') is False:
             rejection = "The email address you entered does not match our records for this instrument."
-        elif not req.get('id_match'):
+        elif req.get('id_match') is False:
             rejection = "The student ID you entered does not match our records for this instrument."
+        elif req.get('email_match') is None and req.get('id_match') is None:
+            app.logger.warning(
+                f"[Renewal Auto] Row {req['row_number']} UUID {req.get('uuid')}: "
+                "instrument record is missing both student_email and student_id - "
+                "leaving as pending for admin review instead of auto-rejecting."
+            )
+            continue
         elif req.get('is_senior'):
             rejection = "Graduating seniors cannot renew — please return the instrument to the music department."
         else:
             rejection = None
 
         if rejection:
+            app.logger.warning(
+                f"[Renewal Auto] DENY row={req['row_number']} uuid={req.get('uuid')} "
+                f"reason={rejection!r} "
+                f"submitted_email={req.get('student_email')!r} stored_email={instrument.get('student_email') if instrument else None!r} "
+                f"submitted_id={req.get('student_id')!r} stored_id={instrument.get('student_id') if instrument else None!r}"
+            )
             tracker.save_status(req['row_number'], 'denied', rejection)
             instrument_display = (
                 f"{instrument.get('brand', '')} {instrument.get('instrument_type', '')}".strip()
@@ -396,8 +440,11 @@ def schedule_renewal_refresh():
     global renewal_refresh_timer
     if GOOGLE_SHEETS_ENABLED and _RENEWAL_REFRESH_ENABLED:
         try:
-            _auto_process_renewal_requests()
-            app.logger.info(f"[Renewal Refresh] Processed renewal requests at {datetime.now()}")
+            # Timer callbacks run outside request context; push app context for any
+            # downstream code paths that rely on current_app (for example renewal flows).
+            with app.app_context():
+                _auto_process_renewal_requests()
+                app.logger.info(f"[Renewal Refresh] Processed renewal requests at {datetime.now()}")
         except Exception as e:
             app.logger.error(f"[Renewal Refresh] Error: {e}", exc_info=True)
         finally:
@@ -698,6 +745,68 @@ app.register_blueprint(api_bp)
 app.register_blueprint(setup_bp)
 
 # ============================================
+# BACKGROUND JOBS STARTUP
+# ============================================
+# Run timers under any WSGI server (Gunicorn/uwsgi/etc), not just `python app.py`.
+# A file-based lock + module-level guard ensures only ONE worker owns the timers
+# even when multiple workers import this module.
+
+_BACKGROUND_JOBS_STARTED = False
+_BACKGROUND_JOBS_LOCK_FILE = os.path.join(LOGS_DIR, '.background_jobs.lock')
+
+
+def _acquire_background_jobs_lock():
+    """Try to acquire a stale-tolerant file lock for owning timers.
+
+    Returns True if this process should run timers. Safe across Gunicorn workers:
+    only one process succeeds; the rest skip. Stale locks (process gone) are
+    reclaimed automatically.
+    """
+    import fcntl
+    try:
+        fd = os.open(_BACKGROUND_JOBS_LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o644)
+    except OSError as e:
+        app.logger.warning(f"Could not open background jobs lock file: {e}")
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return False
+    # Keep fd open for the lifetime of the process so the lock stays held.
+    os.write(fd, f"{os.getpid()}\n".encode())
+    app._background_jobs_lock_fd = fd
+    return True
+
+
+def _start_background_jobs():
+    """Start all scheduled timers. Idempotent within a process."""
+    global _BACKGROUND_JOBS_STARTED
+    if _BACKGROUND_JOBS_STARTED:
+        return
+    if not app.config.get('BACKGROUND_JOBS_ENABLED', True):
+        app.logger.info("Background jobs disabled via BACKGROUND_JOBS_ENABLED=False")
+        _BACKGROUND_JOBS_STARTED = True
+        return
+    if not _acquire_background_jobs_lock():
+        app.logger.info("Background jobs owned by another worker; skipping in this process")
+        _BACKGROUND_JOBS_STARTED = True
+        return
+
+    app.logger.info(f"[Background Jobs] Starting timers in PID {os.getpid()}")
+    start_backup_timer()
+    start_checkout_refresh_timer()
+    start_renewal_refresh_timer()
+    start_return_reminder_timer()
+    start_admin_daily_summary_timer()
+    _BACKGROUND_JOBS_STARTED = True
+
+
+# Start jobs at import time so WSGI deployments get them automatically.
+# `python app.py` will also hit this path before app.run().
+_start_background_jobs()
+
+# ============================================
 # PUBLIC ROUTES
 # ============================================
 
@@ -743,11 +852,9 @@ def features():
 
 @app.errorhandler(404)
 def page_not_found(e):
-    """Handle 404 errors."""
-    if 'user' in session:
-        return redirect(url_for('admin.dashboard'))
-    else:
-        return redirect(url_for('index'))
+    """Handle 404 errors with a real 404 page so broken links are visible."""
+    app.logger.warning(f"404 Not Found: {request.method} {request.path} (referrer={request.referrer or '-'})")
+    return render_template('404.html', config=app.config), 404
 
 @app.errorhandler(403)
 def forbidden(e):
@@ -755,20 +862,29 @@ def forbidden(e):
     app.logger.warning(f"403 Forbidden: {e}")
     return render_template('403.html', config=app.config), 403
 
+@app.errorhandler(413)
+def payload_too_large(e):
+    """Handle 413 Payload Too Large with a branded page."""
+    app.logger.warning(f"413 Payload Too Large: {request.method} {request.path}")
+    max_mb = app.config.get('SECURITY_MAX_UPLOAD_SIZE_MB', 10)
+    return render_template('413.html', config=app.config, max_upload_mb=max_mb), 413
+
+
 @app.errorhandler(500)
 def internal_server_error(e):
-    """Handle 500 errors."""
-    app.logger.error(f"Internal server error: {e}")
-    return render_template('500.html', config=app.config), 500
+    """Handle 500 errors with a short request id for support correlation."""
+    import uuid as _uuid
+    request_id = _uuid.uuid4().hex[:8]
+    app.logger.error(
+        f"Internal server error [request_id={request_id}] {request.method} {request.path}: {e}",
+        exc_info=True,
+    )
+    return render_template('500.html', config=app.config, request_id=request_id), 500
 
 # ============================================
 # APPLICATION ENTRY POINT
 # ============================================
 
 if __name__ == '__main__':
-    start_backup_timer()
-    start_checkout_refresh_timer()
-    start_renewal_refresh_timer()
-    start_return_reminder_timer()
-    start_admin_daily_summary_timer()
+    # Timers were already started at import time via _start_background_jobs().
     app.run(host='0.0.0.0', port=5001, debug=DEBUG)

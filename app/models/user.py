@@ -197,6 +197,46 @@ class UserModel:
         
         return False
     
+    def update_password(self, email, new_password):
+        """Replace the bcrypt hash for a user identified by email.
+
+        Returns True if the row was found and updated, False otherwise. Admin
+        credentials live in config and are intentionally not updatable here.
+        """
+        from app.utils.file_ops import atomic_write_csv
+
+        target = normalize_email(email, self.config.get('SECURITY_NORMALIZE_EMAILS', True))
+        new_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+
+        fieldnames = ['first_name', 'last_name', 'email', 'password']
+        updated = False
+        with locked_file_path(self.csv_file):
+            rows = []
+            try:
+                with open(self.csv_file, 'r', encoding='utf-8') as f:
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        if not row:
+                            continue
+                        row_email = normalize_email(
+                            row.get('email', ''),
+                            self.config.get('SECURITY_NORMALIZE_EMAILS', True)
+                        )
+                        if row_email == target:
+                            row['password'] = new_hash
+                            updated = True
+                        rows.append(row)
+            except FileNotFoundError:
+                return False
+
+            if not updated:
+                return False
+
+            atomic_write_csv(self.csv_file, fieldnames, rows)
+
+        self._cache.clear()
+        return True
+
     def get_all_emails(self):
         """Get all user emails (for admin notifications), normalized and deduplicated."""
         normalize = self.config.get('SECURITY_NORMALIZE_EMAILS', True)

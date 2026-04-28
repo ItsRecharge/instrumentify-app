@@ -155,83 +155,6 @@
                 </div>
             </div>
 
-            {% if req.type == 'renewal' %}
-            <div class="modal fade" id="denyModal{{ loop.index }}" tabindex="-1" role="dialog">
-                <div class="modal-dialog" role="document">
-                    <div class="modal-content">
-                        <div class="modal-header">
-                            <h5 class="modal-title">Deny Renewal Request</h5>
-                            <button type="button" class="close" data-dismiss="modal">&times;</button>
-                        </div>
-                        <form method="POST" action="/admin/renewal-requests/{{ req.row_number }}/deny">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <div class="modal-body">
-                                <div class="form-group">
-                                    <label>Reason for denial</label>
-                                    <textarea class="form-control" name="reason" rows="3" placeholder="Explain why this renewal is being denied..."></textarea>
-                                </div>
-                            </div>
-                            <div class="modal-footer">
-                                <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
-                                <button type="submit" class="btn btn-danger">Deny Request</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            </div>
-            {% else %}
-            <div class="modal fade" id="denyModal{{ loop.index }}" tabindex="-1" role="dialog" aria-labelledby="denyModalLabel{{ loop.index }}" aria-hidden="true">
-                <div class="modal-dialog" role="document">
-                    <div class="modal-content">
-                        <div class="modal-header">
-                            <h5 class="modal-title" id="denyModalLabel{{ loop.index }}">Deny Checkout Request</h5>
-                            <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-                                <span aria-hidden="true">&times;</span>
-                            </button>
-                        </div>
-                        <form method="POST" action="{{ url_for('checkout.deny_checkout', row_number=req.row_number) }}">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                            <div class="modal-body">
-                                <div class="form-group mb-0">
-                                    <label for="reason{{ loop.index }}">Reason for Denial (optional)</label>
-                                    <textarea class="form-control" id="reason{{ loop.index }}" name="reason" rows="3" placeholder="e.g., Instrument already checked out, Student not eligible"></textarea>
-                                </div>
-                            </div>
-                            <div class="modal-footer">
-                                <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
-                                <button type="submit" class="btn btn-danger">Confirm Denial</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            </div>
-            {% endif %}
-
-            <div class="modal fade" id="overrideModal{{ loop.index }}" tabindex="-1" role="dialog" aria-labelledby="overrideModalLabel{{ loop.index }}" aria-hidden="true">
-                <div class="modal-dialog" role="document">
-                    <div class="modal-content">
-                        <div class="modal-header bg-warning">
-                            <h5 class="modal-title" id="overrideModalLabel{{ loop.index }}"><i class="fas fa-exclamation-triangle"></i> Override Warning</h5>
-                            <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-                                <span aria-hidden="true">&times;</span>
-                            </button>
-                        </div>
-                        <div class="modal-body">
-                            <p id="overrideMessage{{ loop.index }}" class="text-danger font-weight-bold mb-2"></p>
-                            <p class="mb-0">Confirm override to force checkout and replace the previous assignment.</p>
-                        </div>
-                        <div class="modal-footer d-flex justify-content-between align-items-center">
-                            <button type="button" class="btn btn-outline-info" id="emailCurrentBtn{{ loop.index }}">
-                                <i class="fas fa-envelope"></i> Email Current Student
-                            </button>
-                            <div>
-                                <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
-                                <button type="button" class="btn btn-warning" id="confirmOverrideBtn{{ loop.index }}">Confirm Override</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
         {% endfor %}
     </div>
 {% endif %}
@@ -356,4 +279,170 @@ document.addEventListener('DOMContentLoaded', function() {
     {% endfor %}
 });
 </script>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const denyForms = document.querySelectorAll('.deny-request-form');
+
+    function removeRequestCardByRow(rowNumber, requestType) {
+        const cards = document.querySelectorAll('#checkoutAccordion .card[data-type]');
+        for (const card of cards) {
+            const actionForm = requestType === 'renewal'
+                ? card.querySelector('form[action*="/admin/renewal-requests/"]')
+                : card.querySelector('form[action*="/checkout-requests/"][action*="/approve"]');
+
+            if (!actionForm) continue;
+            if (!actionForm.action.includes('/' + rowNumber + '/')) continue;
+
+            card.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
+            card.style.opacity = '0';
+            card.style.transform = 'translateY(-6px)';
+            setTimeout(function() {
+                card.remove();
+                if (!document.querySelector('#checkoutAccordion .card[data-type]')) {
+                    const empty = document.createElement('div');
+                    empty.className = 'alert alert-info';
+                    empty.textContent = 'No pending requests.';
+                    const accordion = document.getElementById('checkoutAccordion');
+                    if (accordion) {
+                        accordion.parentNode.insertBefore(empty, accordion);
+                        accordion.remove();
+                    }
+                }
+            }, 220);
+            return;
+        }
+    }
+
+    denyForms.forEach(function(form) {
+        form.addEventListener('submit', function(event) {
+            event.preventDefault();
+
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (!submitBtn || submitBtn.disabled) {
+                return;
+            }
+
+            submitBtn.disabled = true;
+            const originalText = submitBtn.innerHTML;
+            submitBtn.textContent = 'Processing...';
+
+            const formData = new FormData(form);
+            fetch(form.action, {
+                method: 'POST',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json',
+                },
+                body: formData,
+            })
+            .then(function(response) {
+                return response.json().then(function(data) {
+                    return { ok: response.ok, data: data };
+                });
+            })
+            .then(function(result) {
+                if (!result.ok || !result.data.success) {
+                    throw new Error(result.data.message || 'Failed to deny request');
+                }
+
+                $(form).closest('.modal').modal('hide');
+
+                const rowNumber = form.dataset.rowNumber || result.data.row_number;
+                const requestType = form.dataset.requestType || 'checkout';
+                removeRequestCardByRow(rowNumber, requestType);
+            })
+            .catch(function(err) {
+                alert(err.message || 'Error processing deny request');
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = originalText;
+            });
+        });
+    });
+});
+</script>
+{% endblock %}
+
+{% block modals %}
+{% if requests %}
+    {% for req in requests %}
+        {% if req.type == 'renewal' %}
+        <div class="modal fade" id="denyModal{{ loop.index }}" tabindex="-1" role="dialog">
+            <div class="modal-dialog" role="document">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Deny Renewal Request</h5>
+                        <button type="button" class="close" data-dismiss="modal">&times;</button>
+                    </div>
+                    <form method="POST" action="/admin/renewal-requests/{{ req.row_number }}/deny" class="deny-request-form" data-row-number="{{ req.row_number }}" data-request-type="renewal">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="modal-body">
+                            <div class="form-group">
+                                <label>Reason for denial</label>
+                                <textarea class="form-control" name="reason" rows="3" placeholder="Explain why this renewal is being denied..."></textarea>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-danger">Deny Request</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {% else %}
+        <div class="modal fade" id="denyModal{{ loop.index }}" tabindex="-1" role="dialog" aria-labelledby="denyModalLabel{{ loop.index }}" aria-hidden="true">
+            <div class="modal-dialog" role="document">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="denyModalLabel{{ loop.index }}">Deny Checkout Request</h5>
+                        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                            <span aria-hidden="true">&times;</span>
+                        </button>
+                    </div>
+                    <form method="POST" action="{{ url_for('checkout.deny_checkout', row_number=req.row_number) }}" class="deny-request-form" data-row-number="{{ req.row_number }}" data-request-type="checkout">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                        <div class="modal-body">
+                            <div class="form-group mb-0">
+                                <label for="reason{{ loop.index }}">Reason for Denial (optional)</label>
+                                <textarea class="form-control" id="reason{{ loop.index }}" name="reason" rows="3" placeholder="e.g., Instrument already checked out, Student not eligible"></textarea>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-danger">Confirm Denial</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal fade" id="overrideModal{{ loop.index }}" tabindex="-1" role="dialog" aria-labelledby="overrideModalLabel{{ loop.index }}" aria-hidden="true">
+            <div class="modal-dialog" role="document">
+                <div class="modal-content">
+                    <div class="modal-header bg-warning">
+                        <h5 class="modal-title" id="overrideModalLabel{{ loop.index }}"><i class="fas fa-exclamation-triangle"></i> Override Warning</h5>
+                        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                            <span aria-hidden="true">&times;</span>
+                        </button>
+                    </div>
+                    <div class="modal-body">
+                        <p id="overrideMessage{{ loop.index }}" class="text-danger font-weight-bold mb-2"></p>
+                        <p class="mb-0">Confirm override to force checkout and replace the previous assignment.</p>
+                    </div>
+                    <div class="modal-footer d-flex justify-content-between align-items-center">
+                        <button type="button" class="btn btn-outline-info" id="emailCurrentBtn{{ loop.index }}">
+                            <i class="fas fa-envelope"></i> Email Current Student
+                        </button>
+                        <div>
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                            <button type="button" class="btn btn-warning" id="confirmOverrideBtn{{ loop.index }}">Confirm Override</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    {% endfor %}
+{% endif %}
 {% endblock %}

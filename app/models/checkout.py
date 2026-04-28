@@ -318,6 +318,24 @@ class CheckoutRequestTracker:
                         'processed_at': datetime.now().isoformat(),
                     })
 
+    def try_transition_to(self, row_number, status, comment=''):
+        """
+        Atomically transition a request to a new status if it has not been finalized.
+
+        Returns:
+            (changed: bool, existing_status: str)
+        """
+        with locked_file_path(self.csv_file):
+            existing_statuses = self.get_all_statuses()
+            existing = existing_statuses.get(row_number)
+            existing_status = (existing or {}).get('status', '')
+
+            if existing_status in ('approved', 'denied'):
+                return False, existing_status
+
+            self.save_status(row_number, status, comment)
+            return True, existing_status
+
 
 class RenewalRequestTracker:
     """Track processed renewal requests to prevent reprocessing."""
@@ -388,3 +406,21 @@ class RenewalRequestTracker:
                         'comment': comment,
                         'processed_at': datetime.now().isoformat(),
                     })
+
+    def try_transition_to(self, row_number, status, comment=''):
+        """
+        Atomically transition a renewal request to a new status if not finalized.
+
+        Returns:
+            (changed: bool, existing_status: str)
+        """
+        with locked_file_path(self.csv_file):
+            existing_statuses = self.get_all_statuses()
+            existing = existing_statuses.get(row_number)
+            existing_status = (existing or {}).get('status', '')
+
+            if existing_status in ('approved', 'denied'):
+                return False, existing_status
+
+            self.save_status(row_number, status, comment)
+            return True, existing_status

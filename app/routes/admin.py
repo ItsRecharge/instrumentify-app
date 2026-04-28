@@ -7,7 +7,7 @@ import io
 import json
 from flask import Blueprint, request, redirect, url_for, session, flash, render_template, jsonify, make_response, current_app
 from datetime import datetime
-from app.utils.helpers import compute_due_date_for_term
+from app.utils.helpers import compute_due_date_for_term, get_term_due_dates, push_to_sheets_if_enabled
 from config import ADMIN_EMAIL
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/admin')
@@ -248,6 +248,9 @@ def settings():
                 'GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME': 'config/config_integrations.py',
                 'GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID': 'config/config_integrations.py',
                 'GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME': 'config/config_integrations.py',
+                'GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME': 'config/config_integrations.py',
+                'STUDENT_CHECKOUT_FORM_URL': 'config/config_integrations.py',
+                'STUDENT_RENEWAL_FORM_URL': 'config/config_integrations.py',
                 'GOOGLE_SHEETS_CREDENTIALS_FILE': 'config/config_integrations.py',
                 'EMAIL_ENABLED': 'config/config_integrations.py',
                 'EMAIL_HOST': 'config/config_integrations.py',
@@ -307,16 +310,27 @@ def settings():
                         config_content = f.read()
                     
                     for setting_name, setting_value in settings.items():
+                        # Use a callable replacement so re.sub does not re-interpret
+                        # backslash sequences (e.g. \n, \g) inside repr(value).
+                        # A naive `replacement = f"... {repr(value)}"` corrupts the
+                        # config file when the value contains a newline because
+                        # re.sub turns the literal `\n` from repr back into a real
+                        # newline, breaking the file's syntax.
                         if isinstance(setting_value, bool):
                             pattern = rf'^({setting_name}\s*=\s*)(True|False)'
-                            replacement = rf'\g<1>{setting_value}'
+                            new_token = str(setting_value)
                         elif isinstance(setting_value, int):
                             pattern = rf'^({setting_name}\s*=\s*)([0-9]+)'
-                            replacement = rf'\g<1>{setting_value}'
+                            new_token = str(setting_value)
                         else:
                             pattern = rf'^({setting_name}\s*=\s*)(.*)'
-                            replacement = rf"\g<1>{repr(setting_value)}"
-                        config_content = re.sub(pattern, replacement, config_content, flags=re.MULTILINE)
+                            new_token = repr(setting_value)
+                        config_content = re.sub(
+                            pattern,
+                            lambda m, t=new_token: m.group(1) + t,
+                            config_content,
+                            flags=re.MULTILINE,
+                        )
                     
                     with open(config_path, 'w', encoding='utf-8') as f:
                         f.write(config_content)
@@ -539,15 +553,8 @@ def manual_checkout():
                 admin_notes=notes or f'Manual checkout - {checkout_term}'
             )
             
-            # Backup to Google Sheets if enabled
-            if current_app.config.get('GOOGLE_SHEETS_ENABLED') and \
-               current_app.config.get('GOOGLE_SHEETS_BACKUP_MODE') == 'on_edit':
-                try:
-                    current_app.google_sheets.push_instruments()
-                except Exception as e:
-                    current_app.logger.error(f"Failed to backup after manual checkout: {e}")
-            
             flash(f'Successfully checked out {instrument.get("brand")} {instrument.get("instrument_type")} to {student_name}.', 'success')
+            push_to_sheets_if_enabled('manual checkout')
             return redirect(url_for('admin.manual_checkout'))
         else:
             flash('Failed to checkout instrument.', 'danger')
@@ -557,6 +564,7 @@ def manual_checkout():
     available_instruments = [i for i in current_app.instrument_model.get_all() if i.get('checked_out') != 'Yes']
     return render_template('admin_manual_checkout.html',
                          instruments=available_instruments,
+                         term_due_dates=get_term_due_dates(current_app.config),
                          config=current_app.config)
 
 

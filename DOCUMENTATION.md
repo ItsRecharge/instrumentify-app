@@ -858,7 +858,7 @@ Flask's built-in server is for development only. Use a production WSGI server:
 #### Gunicorn (Recommended for Linux/Mac)
 ```bash
 pip install gunicorn
-gunicorn -w 4 -b 0.0.0.0:5000 app:app
+gunicorn -w 4 -b 0.0.0.0:5000 wsgi:app
 ```
 
 Options:
@@ -870,7 +870,75 @@ Options:
 #### Waitress (Recommended for Windows)
 ```bash
 pip install waitress
-waitress-serve --host=0.0.0.0 --port=5000 app:app
+waitress-serve --host=0.0.0.0 --port=5000 wsgi:app
+```
+
+> **Why `wsgi:app`?** The repository includes an `app/` package folder and an
+> `app.py` module. `wsgi.py` loads `app.py` explicitly to avoid the name
+> collision that breaks `app:app` in production.
+
+### Docker / Container Deployment
+
+Use the published GHCR image (recommended) or build locally.
+
+#### Pull and Run (local Docker)
+```bash
+docker run --rm -p 5000:5000 \
+   -v /path/to/data:/app/data \
+   -v /path/to/logs:/app/logs \
+   -v /path/to/uploads:/app/static/uploads \
+   -v /path/to/config:/app/config \
+   -v /path/to/google_ServiceAccount:/app/google_ServiceAccount \
+   ghcr.io/itsrecharge/instrument-asset-tracking:v1.0.1
+```
+
+#### Required Host Mounts
+- `/app/data` — CSV state
+- `/app/logs` — app/email/error logs
+- `/app/static/uploads` — uploaded images
+- `/app/config` — runtime configuration
+- `/app/google_ServiceAccount` — Google service account JSON
+
+#### Config Folder Note (IMPORTANT)
+If you are running `v1.0.1` or earlier and see `NameError: name 'SECRET_KEY' is not defined`,
+add the following file to your mounted config folder and restart:
+
+```bash
+cat > /path/to/config/__init__.py <<'PY'
+from config.config import *
+PY
+```
+
+This is fixed in `v1.0.2+` (no `__init__.py` required).
+
+### TrueNAS SCALE (iX Apps / Docker Image)
+
+#### Image Configuration
+- Repository: `ghcr.io/itsrecharge/instrument-asset-tracking`
+- Tag: `v1.0.1` (or newer)
+- Pull Policy: Always (recommended for first deploy)
+
+#### Port Mapping
+- Container Port: `5000`
+- Host Port: pick a stable NodePort (e.g., `30501`)
+
+#### Host Path Mounts
+- `/mnt/<POOL>/instrument-asset-tracking/data` → `/app/data`
+- `/mnt/<POOL>/instrument-asset-tracking/logs` → `/app/logs`
+- `/mnt/<POOL>/instrument-asset-tracking/uploads` → `/app/static/uploads`
+- `/mnt/<POOL>/instrument-asset-tracking/config` → `/app/config`
+- `/mnt/<POOL>/instrument-asset-tracking/google_ServiceAccount` → `/app/google_ServiceAccount`
+
+#### Create the folders (TrueNAS Shell)
+```bash
+mkdir -p /mnt/<POOL>/instrument-asset-tracking/{data,logs,uploads,config,google_ServiceAccount}
+```
+
+#### Config init file (only for v1.0.1 and earlier)
+```bash
+cat > /mnt/<POOL>/instrument-asset-tracking/config/__init__.py <<'PY'
+from config.config import *
+PY
 ```
 
 ### Production Configuration
@@ -934,40 +1002,44 @@ from flask_talisman import Talisman
 Talisman(app)
 ```
 
-### Environment Variables
+### Environment Variables (Recommended for Secrets)
 
-For better security, use environment variables instead of hardcoded values:
+`app.py` looks up these environment variables at startup and overrides the matching
+literal in `config/`:
 
-1. **Install python-dotenv:**
-   ```bash
-   pip install python-dotenv
-   ```
+- `EMAIL_PASSWORD` — Gmail app password. The shipped `config/config_integrations.py`
+  carries the placeholder `'set-via-EMAIL_PASSWORD-env-var'`; production must
+  inject the real value via env var so no cleartext SMTP password sits on disk.
+- `EMAIL_ADDRESS` — sender address (optional override, useful for staging).
+- `GOOGLE_SHEETS_CREDENTIALS_FILE` — absolute path to the service-account JSON.
 
-2. **Create `.env` file:**
-   ```
-   SECRET_KEY=your-secret-key
-   ADMIN_EMAIL=admin@school.edu
-   ADMIN_PASSWORD=your-admin-password
-   EMAIL_PASSWORD=your-email-password
-   ```
+No code change is required — the override is unconditional when the env var is set.
 
-3. **Update `config.py`:**
-   ```python
-   from dotenv import load_dotenv
-   import os
-   
-   load_dotenv()
-   
-   SECRET_KEY = os.getenv('SECRET_KEY')
-   ADMIN_EMAIL = os.getenv('ADMIN_EMAIL')
-   ADMIN_PASSWORD = os.getenv('ADMIN_PASSWORD')
-   ```
+**systemd example:**
+```ini
+[Service]
+Environment="EMAIL_PASSWORD=xxxx xxxx xxxx xxxx"
+Environment="GOOGLE_SHEETS_CREDENTIALS_FILE=/etc/instrument-tracker/service-account.json"
+```
 
-4. **Add to `.gitignore`:**
-   ```
-   .env
-   config.py
-   ```
+**`.env` + `python-dotenv` (dev only):**
+```bash
+pip install python-dotenv
+```
+```python
+# add near the top of app.py, before `from config import *`
+from dotenv import load_dotenv
+load_dotenv()
+```
+```
+# .env (gitignored)
+EMAIL_PASSWORD=your-app-password
+```
+
+> **Note:** the admin login password (`ADMIN_PASSWORD` in `config/config.py`) is
+> stored as a Werkzeug hash, not plain text. SMTP requires the cleartext app
+> password at send time, which is why `EMAIL_PASSWORD` cannot be hashed and
+> should be supplied via env var instead.
 
 ### Database Migration (Future)
 

@@ -12,5 +12,11 @@ To use:
 This example folder is safe to commit to version control.
 """
 
-# Import all settings from the main config module
-from ..config import *
+# Import all settings from the main config module.
+# IMPORTANT: this file is copied into the active config/ directory at first run
+# by app.py:_bootstrap_config. The import must therefore work both as
+# `config_example/__init__.py` (its checked-in location) and as
+# `config/__init__.py` (its post-bootstrap location). The absolute form below
+# resolves correctly in both cases because each package contains a sibling
+# `config.py` module.
+from .config import *

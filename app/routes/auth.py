@@ -182,6 +182,135 @@ def signup():
     return render_template('signup.html', config=current_app.config)
 
 
+@auth_bp.route('/forgot-password', methods=['GET', 'POST'])
+def forgot_password():
+    """Request a password-reset link.
+
+    Always responds the same way regardless of whether the email is registered,
+    so this endpoint cannot be used to enumerate accounts. Rate-limited via the
+    same knobs as login when enabled.
+    """
+    from flask import current_app
+
+    expiration_minutes = int(current_app.config.get('PASSWORD_RESET_EXPIRATION_MINUTES', 60))
+
+    if request.method == 'POST' and current_app.config.get('SECURITY_RATE_LIMITING_ENABLED', False):
+        attempts = int(current_app.config.get('SECURITY_RATE_LIMIT_ATTEMPTS', 5))
+        window_seconds = int(current_app.config.get('SECURITY_RATE_LIMIT_WINDOW', 300))
+
+        @rate_limit(max_attempts=attempts, window_seconds=window_seconds, enabled=True)
+        def rate_limited():
+            return _handle_forgot_password(expiration_minutes)
+        return rate_limited()
+
+    return _handle_forgot_password(expiration_minutes)
+
+
+def _handle_forgot_password(expiration_minutes):
+    from flask import current_app, url_for
+    from app.utils.security import normalize_email
+
+    if request.method == 'POST':
+        raw_email = request.form.get('email', '').strip()
+        normalize = current_app.config.get('SECURITY_NORMALIZE_EMAILS', True)
+        email = normalize_email(raw_email, normalize)
+
+        # Only issue a token + send mail when the address actually exists in
+        # users.csv. The admin credential lives in config and is intentionally
+        # not resettable through this flow.
+        if email and is_valid_email(email):
+            user_model = current_app.user_model
+            if user_model.exists(email):
+                token_manager = current_app.password_reset_manager
+                token = token_manager.issue(email)
+                reset_url = url_for('auth.reset_password', token=token, _external=True)
+                try:
+                    current_app.email_service.send_password_reset_email(
+                        email, reset_url, expiration_minutes
+                    )
+                except Exception:
+                    current_app.logger.exception("Password reset email send failed")
+                try:
+                    current_app.audit_logger.log('password_reset_requested', {'email': email})
+                except Exception:
+                    pass
+
+        # Always render the same confirmation, regardless of whether anything
+        # actually happened above. Do not echo the submitted email back into
+        # the page (an attacker could probe and look for slight differences).
+        return render_template(
+            'forgot_password.html',
+            config=current_app.config,
+            submitted=True,
+            expiration_minutes=expiration_minutes,
+        )
+
+    return render_template(
+        'forgot_password.html',
+        config=current_app.config,
+        submitted=False,
+        expiration_minutes=expiration_minutes,
+    )
+
+
+@auth_bp.route('/reset-password/<token>', methods=['GET', 'POST'])
+def reset_password(token):
+    """Consume a reset token and set a new password."""
+    from flask import current_app
+
+    token_manager = current_app.password_reset_manager
+
+    # Validate without consuming for GET so the user can submit the form.
+    email_for_token = token_manager.lookup(token)
+    if not email_for_token:
+        flash('This password reset link is invalid or has expired. Please request a new one.', 'error')
+        return redirect(url_for('auth.forgot_password'))
+
+    if request.method == 'POST':
+        password = request.form.get('password', '')
+        confirm = request.form.get('password_confirm', '')
+
+        if password != confirm:
+            flash('Passwords do not match. Please re-enter both fields.', 'error')
+            return render_template('reset_password.html', config=current_app.config, token=token)
+
+        valid, message = is_valid_password(password, current_app.config)
+        if not valid:
+            flash(f'Password does not meet requirements: {message}.', 'error')
+            return render_template('reset_password.html', config=current_app.config, token=token)
+
+        # Re-check + atomically consume to avoid double-use under a race.
+        consumed_email = token_manager.consume(token)
+        if not consumed_email:
+            flash('This password reset link is invalid or has expired. Please request a new one.', 'error')
+            return redirect(url_for('auth.forgot_password'))
+
+        user_model = current_app.user_model
+        if not user_model.update_password(consumed_email, password):
+            # The account was removed between issue and consume — surface a
+            # generic error rather than leaking that fact.
+            current_app.logger.warning(
+                f"Reset token consumed for {consumed_email} but no user row matched"
+            )
+            flash('Unable to update your password. Please contact an administrator.', 'error')
+            return redirect(url_for('auth.login'))
+
+        # Drop any active sessions for this user so the old credential cannot
+        # be used to keep authoring requests.
+        session.pop('user', None)
+        session.pop('user_email', None)
+
+        try:
+            current_app.audit_logger.log('password_reset_completed', {'email': consumed_email})
+        except Exception:
+            pass
+
+        flash('Your password has been updated. Please sign in with your new password.', 'success')
+        return redirect(url_for('auth.login'))
+
+    return render_template('reset_password.html', config=current_app.config, token=token)
+
+
 @auth_bp.route('/logout')
 def logout():
     """User logout."""

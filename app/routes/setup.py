@@ -359,6 +359,20 @@ def _handle_step_3(data):
     sheets_interval = _coerce_int(data.get('google_sheets_backup_interval'), 300)
     storage_on      = _coerce_bool(data.get('storage_management_enabled'), True)
 
+    # Student-facing Google Form URLs. Optional — empty string means the
+    # corresponding button is suppressed in denial/rejection emails.
+    student_checkout_form_url = data.get('student_checkout_form_url', '').strip()
+    student_renewal_form_url  = data.get('student_renewal_form_url', '').strip()
+
+    def _is_valid_url(u):
+        # Light validation — full URL parsing is overkill for an optional field.
+        return u.startswith('http://') or u.startswith('https://')
+
+    if student_checkout_form_url and not _is_valid_url(student_checkout_form_url):
+        errors['student_checkout_form_url'] = 'Must start with http:// or https://'
+    if student_renewal_form_url and not _is_valid_url(student_renewal_form_url):
+        errors['student_renewal_form_url'] = 'Must start with http:// or https://'
+
     if sheets_on and not sheets_id:
         errors['google_sheets_backup_spreadsheet_id'] = 'Spreadsheet ID required when Sheets is enabled'
 
@@ -378,12 +392,16 @@ def _handle_step_3(data):
             google_sheets_backup_interval=sheets_interval,
             google_forms_checkout_spreadsheet_id=forms_id or sheets_id,
             storage_management_enabled=storage_on,
+            student_checkout_form_url=student_checkout_form_url,
+            student_renewal_form_url=student_renewal_form_url,
         )
     except ConfigWriteError as e:
         return {'_': str(e)}
 
     current_app.config['EMAIL_ENABLED'] = email_on
     current_app.config['GOOGLE_SHEETS_ENABLED'] = sheets_on
+    current_app.config['STUDENT_CHECKOUT_FORM_URL'] = student_checkout_form_url
+    current_app.config['STUDENT_RENEWAL_FORM_URL'] = student_renewal_form_url
     return {}
 
 

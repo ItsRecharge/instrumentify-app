@@ -105,7 +105,7 @@ small,
 }
 
 .reveal-in {
-    animation: reveal-in 0.5s ease both;
+    animation: reveal-in 0.5s ease backwards;
 }
 
 @keyframes reveal-in {

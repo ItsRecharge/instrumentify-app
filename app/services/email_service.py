@@ -4,6 +4,8 @@ import csv
 import logging
 import os
 import smtplib
+import socket
+import threading
 import time
 from datetime import datetime, date
 from email.mime.text import MIMEText
@@ -12,6 +14,10 @@ from app.utils.file_ops import locked_file_path, atomic_write_csv, atomic_write_
 
 # Warn when this many emails have been sent today (Gmail free limit ~500/day)
 _DAILY_SEND_WARN_THRESHOLD = 400
+
+# SMTP socket timeout per connection attempt. Two attempts × this = worst-case
+# wait for a request thread, plus retry backoff.
+_SMTP_TIMEOUT_SECONDS = 30
 
 
 class EmailService:
@@ -27,14 +33,18 @@ class EmailService:
         self.app_name = app_name
         self.app_url = config.get('APP_URL', 'https://your-domain.com')
         self.logger = logging.getLogger('email')
-        # {date_iso: count} — tracks emails sent today for rate-limit warnings
+        # {date_iso: count} — tracks emails sent today for rate-limit warnings.
+        # Mutated under _send_lock so concurrent sends from threaded handlers
+        # can't lose increments or read a torn dict.
         self._daily_counts: dict = {}
+        self._send_lock = threading.Lock()
 
     def _track_send(self) -> int:
         """Increment today's send count and warn if approaching the daily limit."""
-        today = date.today().isoformat()
-        count = self._daily_counts.get(today, 0) + 1
-        self._daily_counts = {today: count}  # Drop stale dates
+        with self._send_lock:
+            today = date.today().isoformat()
+            count = self._daily_counts.get(today, 0) + 1
+            self._daily_counts = {today: count}  # Drop stale dates
         if count >= _DAILY_SEND_WARN_THRESHOLD:
             self.logger.warning(
                 f"Daily SMTP send count is {count} — approaching the ~500/day Gmail limit. "
@@ -43,11 +53,28 @@ class EmailService:
         return count
 
     def _send_message_with_retry(self, msg, max_attempts: int = 2) -> bool:
-        """Send msg via SMTP, retrying once on transient connection errors."""
+        """Send msg via SMTP, retrying once on transient connection errors.
+
+        Catches socket-level timeouts in addition to smtplib disconnect errors
+        so a slow Gmail handshake doesn't propagate uncaught on the first try.
+        Total worst-case wallclock is bounded: max_attempts × _SMTP_TIMEOUT_SECONDS
+        plus a single backoff sleep between attempts.
+        """
+        # Includes socket.timeout (== TimeoutError on Py3.10+) so a tripped
+        # SMTP socket timeout actually retries instead of raising on attempt 1.
+        transient_exceptions = (
+            smtplib.SMTPServerDisconnected,
+            smtplib.SMTPConnectError,
+            ConnectionError,
+            TimeoutError,
+            socket.timeout,
+            socket.gaierror,  # DNS hiccup — usually transient
+            OSError,  # broad net for low-level network stack failures
+        )
         last_exc = None
         for attempt in range(max_attempts):
             try:
-                with smtplib.SMTP(self.host, self.port, timeout=30) as server:
+                with smtplib.SMTP(self.host, self.port, timeout=_SMTP_TIMEOUT_SECONDS) as server:
                     server.starttls()
                     server.login(self.address, self.password)
                     server.send_message(msg)
@@ -57,11 +84,9 @@ class EmailService:
                 # Hard bounce — don't retry, log the bad addresses
                 self.logger.warning(f"Hard bounce — recipients refused: {list(e.recipients.keys())}")
                 raise
-            except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, ConnectionError) as e:
-                last_exc = e
-                if attempt < max_attempts - 1:
-                    time.sleep(2 ** attempt)
-                    continue
+            except smtplib.SMTPAuthenticationError:
+                # Bad credentials — never going to succeed by retrying.
+                raise
             except smtplib.SMTPResponseException as e:
                 # 4xx = transient, 5xx = permanent
                 if e.smtp_code and e.smtp_code < 500 and attempt < max_attempts - 1:
@@ -69,6 +94,12 @@ class EmailService:
                     time.sleep(2 ** attempt)
                     continue
                 raise
+            except transient_exceptions as e:
+                last_exc = e
+                if attempt < max_attempts - 1:
+                    time.sleep(2 ** attempt)
+                    continue
+                # Final attempt failed — fall through to the raise below.
         if last_exc:
             raise last_exc
         return False
@@ -1262,6 +1293,78 @@ If you have questions, please contact the music department directly.
             return True
         except Exception as e:
             self.logger.error(f"Failed to send renewal rejection to {student_email}: {e}")
+            return False
+
+
+    def send_password_reset_email(self, recipient_email, reset_url, expiration_minutes):
+        """Send a password reset link to `recipient_email`.
+
+        The caller is responsible for only invoking this when an account exists
+        — but to avoid leaking that fact via differential timing/log noise, we
+        treat a missing EMAIL_ENABLED or empty recipient as a silent no-op
+        rather than raising.
+        """
+        if not self.config.get('EMAIL_ENABLED', False):
+            self.logger.warning("Password reset requested but email is disabled")
+            return False
+        if not recipient_email:
+            return False
+
+        subject = f"Password reset request — {self.app_name}"
+
+        html_body = f"""
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"></head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:#f5f5f5;margin:0;padding:0;color:#333;">
+  <div style="max-width:600px;margin:20px auto;background:#fff;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.08);overflow:hidden;">
+    <div style="background:linear-gradient(135deg,#2563eb 0%,#4f46e5 100%);color:#fff;padding:28px 24px;">
+      <h1 style="margin:0;font-size:22px;">Password Reset</h1>
+    </div>
+    <div style="padding:24px;">
+      <p>Hello,</p>
+      <p>We received a request to reset the password for your <strong>{self.app_name}</strong> account.
+      Click the button below to choose a new password. This link expires in
+      <strong>{expiration_minutes} minute(s)</strong> and can only be used once.</p>
+      <div style="text-align:center;margin:24px 0;">
+        <a href="{reset_url}" style="display:inline-block;background:#2563eb;color:#fff;padding:14px 28px;text-decoration:none;border-radius:6px;font-weight:600;">Reset Password</a>
+      </div>
+      <p style="font-size:13px;color:#555;">If the button doesn't work, copy and paste this link into your browser:</p>
+      <p style="font-size:12px;word-break:break-all;color:#2563eb;">{reset_url}</p>
+      <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0;">
+      <p style="font-size:13px;color:#666;">If you did not request a password reset, you can safely ignore this
+      email — your password will not change unless you click the link above and complete the form.</p>
+    </div>
+    <div style="background:#f9fafb;padding:16px 24px;font-size:12px;color:#6b7280;text-align:center;border-top:1px solid #e5e7eb;">
+      <p style="margin:0;"><strong>{self.app_name}</strong></p>
+      <p style="margin:4px 0 0 0;">This is an automated message. Please do not reply.</p>
+    </div>
+  </div>
+</body>
+</html>
+"""
+
+        plain_text = (
+            f"Hello,\n\n"
+            f"We received a request to reset the password for your {self.app_name} account.\n"
+            f"Open the following link to choose a new password (expires in "
+            f"{expiration_minutes} minute(s), one-time use):\n\n"
+            f"{reset_url}\n\n"
+            f"If you did not request a password reset, you can ignore this email.\n"
+        )
+
+        try:
+            msg = MIMEMultipart('alternative')
+            msg['From'] = self.address
+            msg['To'] = recipient_email
+            msg['Subject'] = subject
+            msg.attach(MIMEText(plain_text, 'plain'))
+            msg.attach(MIMEText(html_body, 'html'))
+            self._send_message_with_retry(msg)
+            self.logger.info(f"Sent password reset email to {recipient_email}")
+            return True
+        except Exception as e:
+            self.logger.error(f"Failed to send password reset email: {e}", exc_info=True)
             return False
 
 

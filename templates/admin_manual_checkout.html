@@ -99,9 +99,9 @@
                             <label for="checkout_term">Checkout Term *</label>
                             <select class="form-control" id="checkout_term" name="checkout_term" required>
                                 <option value="">Select checkout term...</option>
-                                <option value="School Year">School Year</option>
-                                <option value="Summer">Summer</option>
-                                <option value="Both">Both (School Year + Summer)</option>
+                                <option value="School Year">School Year{% if term_due_dates and term_due_dates['School Year'] %} — due {{ term_due_dates['School Year'].strftime('%b %-d, %Y') }}{% endif %}</option>
+                                <option value="Summer">Summer{% if term_due_dates and term_due_dates['Summer'] %} — due {{ term_due_dates['Summer'].strftime('%b %-d, %Y') }}{% endif %}</option>
+                                <option value="Both">Both (Full Year + Summer){% if term_due_dates and term_due_dates['Both'] %} — due {{ term_due_dates['Both'].strftime('%b %-d, %Y') }}{% endif %}</option>
                             </select>
                             <small class="form-text text-muted">
                                 How long will the student need this instrument?

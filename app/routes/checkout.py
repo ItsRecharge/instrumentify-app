@@ -1,8 +1,9 @@
 """Checkout request handling routes."""
 
 import os
+import threading
 from datetime import datetime
-from app.utils.helpers import compute_due_date_for_term
+from app.utils.helpers import compute_due_date_for_term, push_to_sheets_if_enabled
 
 from flask import Blueprint, current_app, request, redirect, url_for, session, flash, render_template, jsonify
 
@@ -10,6 +11,30 @@ from app.models.checkout import CheckoutRequestTracker, RenewalRequestTracker
 
 
 checkout_bp = Blueprint('checkout', __name__)
+
+
+def _is_async_request():
+    """Return True when frontend asked for JSON/AJAX response."""
+    return (
+        request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+        or 'application/json' in (request.headers.get('Accept') or '')
+    )
+
+
+def _respond_checkout_requests(message, category='info', status_code=200, payload=None):
+    """Return JSON for AJAX calls, otherwise flash + redirect."""
+    if _is_async_request():
+        data = {
+            'success': status_code < 400,
+            'message': message,
+            'category': category,
+        }
+        if payload:
+            data.update(payload)
+        return jsonify(data), status_code
+
+    flash(message, category)
+    return redirect(url_for('checkout.checkout_requests'))
 
 
 @checkout_bp.route('/checkout_requests/<int:row_number>/remind-current', methods=['POST'])
@@ -249,6 +274,7 @@ def _handle_approve_checkout(row_number):
         'checked_out': 'Yes',
         'location': '',
         'student_name': req.get('student_name', ''),
+        'student_email': req.get('student_email', ''),
         'grad_year': req.get('grad_year', ''),
         'student_id': req.get('student_id', ''),
         'checkout_term': term,
@@ -279,9 +305,17 @@ def _handle_approve_checkout(row_number):
             storage_location = image_result.get('storage_location', 'unknown')
             local_image_paths = ','.join(image_result.get('local_paths', []))
             cloud_file_ids = ','.join(image_result.get('cloud_file_ids', []))
-            current_app.logger.info(f"[IMAGE PROCESSING] Complete: location={storage_location}")
+            failed_ids = image_result.get('failed_file_ids', [])
+            current_app.logger.info(f"[IMAGE PROCESSING] Complete: location={storage_location} failed={len(failed_ids)}")
+            if failed_ids:
+                flash(
+                    f'Checkout approved, but {len(failed_ids)} of the submitted condition '
+                    f'image(s) could not be saved. The checkout record is complete. '
+                    f'Failed Drive IDs: {", ".join(failed_ids)}. See logs for details.',
+                    'warning'
+                )
         except Exception as e:
-            current_app.logger.error(f"Error processing images: {e}")
+            current_app.logger.error(f"Error processing images: {e}", exc_info=True)
             flash(
                 'Checkout was approved, but condition images could not be processed or saved. '
                 'The checkout record is complete. Check application logs for details.',
@@ -303,68 +337,108 @@ def _handle_approve_checkout(row_number):
         cloud_file_ids=cloud_file_ids,
     )
 
-    if req.get('student_email'):
-        current_app.email_service.send_student_notification(
-            req.get('student_email'),
-            req.get('student_name', ''),
-            {
-                'brand': instrument.get('brand', 'N/A'),
-                'type': instrument.get('instrument_type', 'N/A'),
-                'uuid': uuid_code,
-            },
-            'approved',
-        )
+    student_email = req.get('student_email')
+    if student_email:
+        # Send asynchronously so a slow/hung SMTP server can't block the admin.
+        # Mirror the denial path's threading model. Failure is logged but doesn't
+        # block the response — admin gets immediate feedback.
+        email_service = current_app.email_service
+        student_name = req.get('student_name', '')
+        instrument_info = {
+            'brand': instrument.get('brand', 'N/A'),
+            'type': instrument.get('instrument_type', 'N/A'),
+            'uuid': uuid_code,
+        }
+        logger = current_app.logger
 
-    if current_app.config.get('GOOGLE_SHEETS_ENABLED') and current_app.config.get('GOOGLE_SHEETS_BACKUP_MODE') == 'on_edit':
-        current_app.google_sheets.push_instruments()
+        def _send():
+            try:
+                email_service.send_student_notification(
+                    student_email, student_name, instrument_info, 'approved'
+                )
+            except Exception as send_err:
+                logger.error(
+                    f"Failed to send approval email to {student_email}: {send_err}",
+                    exc_info=True,
+                )
 
-    flash('✓ Checkout approved and instrument updated. Student notified by email.', 'success')
+        threading.Thread(target=_send, daemon=True).start()
+
+    flash('✓ Checkout approved and instrument updated. Student notification queued.', 'success')
+    push_to_sheets_if_enabled('checkout approval')
     return redirect(url_for('checkout.checkout_requests'))
 
 
 def _handle_deny_checkout(row_number):
     req = current_app.google_sheets.get_single_request(row_number)
     if not req:
-        flash(f'Cannot deny request: Checkout request #{row_number} not found. '
-              f'It may have already been processed or removed.', 'error')
-        return redirect(url_for('checkout.checkout_requests'))
-
-    if req.get('status') != 'pending':
-        flash('This request was already processed.', 'warning')
-        return redirect(url_for('checkout.checkout_requests'))
-
-    reason = request.form.get('reason', '').strip()
-    _tracker().save_status(row_number, 'denied', reason)
-    current_app.google_sheets.invalidate_requests_cache()
-
-    current_app.checkout_history.add_entry(
-        instrument_uuid=req.get('uuid', ''),
-        student_name=req.get('student_name', ''),
-        student_email=req.get('student_email', ''),
-        student_id=req.get('student_id', ''),
-        grad_year=req.get('grad_year', ''),
-        checkout_term=req.get('checkout_term') or 'Unknown',
-        condition_images=req.get('condition_images', ''),
-        action_type='denied',
-        admin_notes=f"Denied by {session.get('user', 'Unknown')}: {reason}" if reason else f"Denied by {session.get('user', 'Unknown')}",
-    )
-
-    if req.get('student_email'):
-        instrument = current_app.instrument_model.get_by_uuid(req.get('uuid', ''))
-        current_app.email_service.send_student_notification(
-            req.get('student_email'),
-            req.get('student_name', ''),
-            {
-                'brand': instrument.get('brand', 'N/A') if instrument else 'N/A',
-                'type': instrument.get('instrument_type', 'N/A') if instrument else 'N/A',
-                'uuid': req.get('uuid', ''),
-            },
-            'denied',
-            reason if reason else 'Not specified',
+        return _respond_checkout_requests(
+            f'Cannot deny request: Checkout request #{row_number} not found. '
+            f'It may have already been processed or removed.',
+            'error',
+            404,
         )
 
-    flash('✓ Checkout request denied. Student notified by email.', 'info')
-    return redirect(url_for('checkout.checkout_requests'))
+    if req.get('status') != 'pending':
+        return _respond_checkout_requests('This request was already processed.', 'warning', 409)
+
+    reason = request.form.get('reason', '').strip()
+    transitioned, existing_status = _tracker().try_transition_to(row_number, 'denied', reason)
+    if not transitioned:
+        return _respond_checkout_requests(
+            f'This request was already processed ({existing_status}).',
+            'warning',
+            409,
+        )
+
+    current_app.google_sheets.invalidate_requests_cache()
+
+    app = current_app._get_current_object()
+    req_payload = dict(req)
+    admin_user = session.get('user', 'Unknown')
+
+    def _post_deny_tasks():
+        with app.app_context():
+            try:
+                app.checkout_history.add_entry(
+                    instrument_uuid=req_payload.get('uuid', ''),
+                    student_name=req_payload.get('student_name', ''),
+                    student_email=req_payload.get('student_email', ''),
+                    student_id=req_payload.get('student_id', ''),
+                    grad_year=req_payload.get('grad_year', ''),
+                    checkout_term=req_payload.get('checkout_term') or 'Unknown',
+                    condition_images=req_payload.get('condition_images', ''),
+                    action_type='denied',
+                    admin_notes=f"Denied by {admin_user}: {reason}" if reason else f"Denied by {admin_user}",
+                )
+            except Exception as exc:
+                app.logger.exception(f'Failed to write denied checkout history for row {row_number}: {exc}')
+
+            if req_payload.get('student_email'):
+                try:
+                    instrument = app.instrument_model.get_by_uuid(req_payload.get('uuid', ''))
+                    app.email_service.send_student_notification(
+                        req_payload.get('student_email'),
+                        req_payload.get('student_name', ''),
+                        {
+                            'brand': instrument.get('brand', 'N/A') if instrument else 'N/A',
+                            'type': instrument.get('instrument_type', 'N/A') if instrument else 'N/A',
+                            'uuid': req_payload.get('uuid', ''),
+                        },
+                        'denied',
+                        reason if reason else 'Not specified',
+                    )
+                except Exception as exc:
+                    app.logger.exception(f'Failed to send denied checkout email for row {row_number}: {exc}')
+
+    threading.Thread(target=_post_deny_tasks, daemon=True).start()
+
+    return _respond_checkout_requests(
+        '✓ Checkout request denied. Student will be notified shortly.',
+        'info',
+        202,
+        {'row_number': row_number, 'status': 'denied'},
+    )
 
 
 @checkout_bp.route('/admin/renewal-requests/<int:row>/approve', methods=['POST'])
@@ -415,22 +489,46 @@ def deny_renewal(row):
     reason = (request.form.get('reason') or '').strip() or 'Denied by administrator.'
     req = current_app.google_sheets.get_single_renewal_request(row)
 
-    _renewal_tracker().save_status(row, 'denied', reason)
+    if req and req.get('status') != 'pending':
+        return _respond_checkout_requests('This request was already processed.', 'warning', 409)
+
+    transitioned, existing_status = _renewal_tracker().try_transition_to(row, 'denied', reason)
+    if not transitioned:
+        return _respond_checkout_requests(
+            f'This request was already processed ({existing_status}).',
+            'warning',
+            409,
+        )
+
     current_app.google_sheets.invalidate_renewal_cache()
 
-    if req and req.get('student_email'):
-        instrument = current_app.instrument_model.get_by_uuid(req.get('uuid', ''))
-        instrument_info = (
-            f"{instrument.get('brand', '')} {instrument.get('instrument_type', '')}".strip()
-            if instrument else req.get('uuid', 'Unknown Instrument')
-        )
-        if hasattr(current_app.email_service, 'send_renewal_rejection'):
-            current_app.email_service.send_renewal_rejection(
-                req['student_email'],
-                req.get('student_name', 'Student'),
-                instrument_info,
-                reason,
-            )
+    app = current_app._get_current_object()
+    req_payload = dict(req) if req else {}
 
-    flash('✓ Renewal request denied. Student notified.', 'info')
-    return redirect(url_for('checkout.checkout_requests'))
+    def _send_renewal_email():
+        with app.app_context():
+            if req_payload and req_payload.get('student_email'):
+                try:
+                    instrument = app.instrument_model.get_by_uuid(req_payload.get('uuid', ''))
+                    instrument_info = (
+                        f"{instrument.get('brand', '')} {instrument.get('instrument_type', '')}".strip()
+                        if instrument else req_payload.get('uuid', 'Unknown Instrument')
+                    )
+                    if hasattr(app.email_service, 'send_renewal_rejection'):
+                        app.email_service.send_renewal_rejection(
+                            req_payload['student_email'],
+                            req_payload.get('student_name', 'Student'),
+                            instrument_info,
+                            reason,
+                        )
+                except Exception as exc:
+                    app.logger.exception(f'Failed to send renewal denied email for row {row}: {exc}')
+
+    threading.Thread(target=_send_renewal_email, daemon=True).start()
+
+    return _respond_checkout_requests(
+        '✓ Renewal request denied. Student will be notified shortly.',
+        'info',
+        202,
+        {'row_number': row, 'status': 'denied'},
+    )

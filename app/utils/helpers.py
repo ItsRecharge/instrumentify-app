@@ -5,10 +5,32 @@ import csv
 import json
 import mimetypes
 from datetime import datetime, date, timedelta
+from flask import flash, current_app
 from app.utils.cache import SimpleCache
 
 # Global cache for dropdown values
 _dropdown_cache = SimpleCache()
+
+
+def push_to_sheets_if_enabled(reason='change'):
+    """Run a Sheets backup if on_edit mode is on, and flash a warning if it fails.
+
+    Centralizes the "save locally, then back up, then surface failure" pattern
+    so admins always see a clear message instead of a silent green flash.
+    """
+    if not current_app.config.get('GOOGLE_SHEETS_ENABLED'):
+        return True
+    if current_app.config.get('GOOGLE_SHEETS_BACKUP_MODE') != 'on_edit':
+        return True
+    sheets = current_app.google_sheets
+    if sheets.push_instruments():
+        return True
+    detail = sheets.describe_last_error() or 'See logs/errors.log for details.'
+    flash(
+        f'Saved locally, but Google Sheets backup failed after this {reason}. {detail}',
+        'warning',
+    )
+    return False
 
 
 def allowed_file(filename, allowed_extensions):
@@ -115,7 +137,13 @@ def get_dropdown_values(csv_file, deduplicate=True):
                         conditions_dict[condition] = condition
     
     except Exception as e:
-        print(f"Error reading dropdown values: {e}")
+        # Surface to errors.log so silent CSV-read failures (permission denied,
+        # encoding issues) don't quietly leave the form's dropdowns empty.
+        try:
+            current_app.logger.error(f"Error reading dropdown values: {e}", exc_info=True)
+        except RuntimeError:
+            # No app context (e.g. CLI/tests) — fall back to print.
+            print(f"Error reading dropdown values: {e}")
         return [], [], []
     
     result = (
@@ -223,6 +251,30 @@ def _resolve_school_year_mmdd(config, grad_year=None):
             end_value = cohort_override.get('end_mm_dd', cohort_override.get('end', end_value))
 
     return _parse_mmdd(start_value), _parse_mmdd(end_value)
+
+
+def get_current_graduating_year(config):
+    """Return the graduating year for the current school term (year the current school year ends)."""
+    start_mmdd, end_mmdd = _resolve_school_year_mmdd(config)
+    if not start_mmdd or not end_mmdd:
+        return datetime.now().year
+    today = date.today()
+    try:
+        _, current_end = _school_year_bounds(today, start_mmdd, end_mmdd)
+        return current_end.year
+    except (ValueError, TypeError):
+        return datetime.now().year
+
+
+def get_term_due_dates(config, from_dt=None):
+    """Return a dict mapping each standard term to its computed due date."""
+    if from_dt is None:
+        from_dt = datetime.now()
+    return {
+        'School Year': compute_due_date_for_term(from_dt, 'School Year', config),
+        'Summer':      compute_due_date_for_term(from_dt, 'Summer',      config),
+        'Both':        compute_due_date_for_term(from_dt, 'Both',        config),
+    }
 
 
 def compute_due_date_for_term(checkout_dt, checkout_term, config, grad_year=None):

@@ -1,14 +1,47 @@
 """Google Sheets integration service."""
 
 import csv
+import logging
 import random
 import time
 from app.utils.file_ops import locked_file_path
 
+logger = logging.getLogger(__name__)
+
+
+def _classify_sheets_error(exc):
+    """Categorize a Sheets/Drive exception into a human-actionable kind.
+
+    Returns one of: 'auth', 'quota', 'not_found', 'network', 'unknown'.
+    Used by callers to flash a useful error message instead of a stack trace.
+    """
+    msg = str(exc).lower()
+    if 'invalid_grant' in msg or '401' in msg or 'unauthorized' in msg or 'permission' in msg:
+        return 'auth'
+    if '429' in msg or 'quota' in msg or 'rate' in msg:
+        return 'quota'
+    if '404' in msg or 'not found' in msg or 'worksheetnotfound' in msg or 'spreadsheetnotfound' in msg:
+        return 'not_found'
+    if 'timeout' in msg or 'connection' in msg or 'network' in msg or '503' in msg or '500' in msg:
+        return 'network'
+    return 'unknown'
+
+# Per-call HTTP timeout for Sheets/Drive operations. Without this, a hung
+# Google API can block a Gunicorn worker indefinitely and starve the pool.
+SHEETS_HTTP_TIMEOUT_SECONDS = 30
+# Cap total time spent in retry+backoff so a single request can't block forever
+# on persistent quota errors.
+SHEETS_RETRY_TOTAL_BUDGET_SECONDS = 15
+
 
 def _sheets_retry(func, max_attempts=3, base_delay=1.0):
-    """Call func(), retrying up to max_attempts times on quota / transient errors."""
+    """Call func(), retrying up to max_attempts times on quota / transient errors.
+
+    Retries respect SHEETS_RETRY_TOTAL_BUDGET_SECONDS — once the budget is spent,
+    the original exception is re-raised even if attempts remain.
+    """
     last_exc = None
+    started = time.monotonic()
     for attempt in range(max_attempts):
         try:
             return func()
@@ -23,8 +56,13 @@ def _sheets_retry(func, max_attempts=3, base_delay=1.0):
                 or 'timeout' in err_str.lower()
                 or 'service unavailable' in err_str.lower()
             )
-            if retryable and attempt < max_attempts - 1:
+            elapsed = time.monotonic() - started
+            if retryable and attempt < max_attempts - 1 and elapsed < SHEETS_RETRY_TOTAL_BUDGET_SECONDS:
                 delay = base_delay * (2 ** attempt) + random.uniform(0, 0.5)
+                # Don't sleep past the total budget.
+                remaining = SHEETS_RETRY_TOTAL_BUDGET_SECONDS - elapsed
+                if delay > remaining:
+                    delay = max(0.0, remaining)
                 time.sleep(delay)
                 last_exc = e
                 continue
@@ -36,7 +74,7 @@ def _sheets_retry(func, max_attempts=3, base_delay=1.0):
 class GoogleSheetsService:
     """Handle Google Sheets backup and Google Forms integration."""
     
-    def __init__(self, config, instruments_csv):
+    def __init__(self, config, instruments_csv, instrument_model=None):
         # Keep a live reference to app.config so admin toggles take effect at runtime
         self.config = config
         self.credentials_file = config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', '')
@@ -45,24 +83,50 @@ class GoogleSheetsService:
         self.forms_spreadsheet_id = config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', '')
         self.forms_worksheet_name = config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', '')
         self.instruments_csv = instruments_csv
+        # Reference to InstrumentModel so we can invalidate its cache after a pull
+        # rewrites the underlying CSV. Without this, restored data is invisible
+        # for up to the cache TTL (~5 min).
+        self.instrument_model = instrument_model
         # Simple in-memory cache for form responses to avoid repeated Sheets reads
         self._requests_cache = {}
         self._renewal_cache = {}
         # Cached gspread client — avoids re-authenticating on every API call
         self._gspread_client = None
+        # Kind of the most recent failure (one of the strings returned by
+        # _classify_sheets_error), or None if the last call succeeded. Callers
+        # use this to render a specific flash message after a False/[]/None.
+        self.last_error_kind = None
+        self.last_error_message = ''
     
     def _get_gspread_client(self):
-        """Return a cached gspread client, creating one if not yet initialized."""
+        """Return a cached gspread client, creating one if not yet initialized.
+
+        The underlying HTTP session has an explicit socket timeout so a hung
+        Google API call cannot block a request thread indefinitely.
+        """
         if self._gspread_client is not None:
             return self._gspread_client
         import gspread
         from google.oauth2.service_account import Credentials
+        from google.auth.transport.requests import AuthorizedSession
         scopes = ["https://www.googleapis.com/auth/spreadsheets"]
         creds = Credentials.from_service_account_file(
             self.config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', self.credentials_file),
             scopes=scopes,
         )
-        self._gspread_client = gspread.authorize(creds)
+        client = gspread.authorize(creds)
+        # gspread uses self.session for HTTP. Subclass AuthorizedSession to apply
+        # a default per-request timeout so every Sheets call has a bounded wait.
+        try:
+            class _TimeoutSession(AuthorizedSession):
+                def request(self, method, url, **kwargs):
+                    kwargs.setdefault('timeout', SHEETS_HTTP_TIMEOUT_SECONDS)
+                    return super().request(method, url, **kwargs)
+            client.session = _TimeoutSession(creds)
+        except Exception:
+            # Best-effort: if gspread internals change, fall back to retry budget.
+            pass
+        self._gspread_client = client
         return self._gspread_client
 
     def push_instruments(self):
@@ -90,13 +154,17 @@ class GoogleSheetsService:
             if rows:
                 _sheets_retry(lambda: ws.update('A1', rows))
 
-            print("✓ Instruments pushed to Google Sheets")
+            self.last_error_kind = None
+            self.last_error_message = ''
+            logger.info("Instruments pushed to Google Sheets")
             return True
         except Exception as e:
-            # Invalidate cached client on auth errors so it's refreshed next call
-            if 'invalid_grant' in str(e).lower() or '401' in str(e):
+            kind = _classify_sheets_error(e)
+            self.last_error_kind = kind
+            self.last_error_message = str(e)
+            if kind == 'auth':
                 self._gspread_client = None
-            print(f"✗ Error pushing to Google Sheets: {e}")
+            logger.error(f"Error pushing to Google Sheets ({kind}): {e}", exc_info=True)
             return False
     
     def pull_instruments(self):
@@ -115,17 +183,46 @@ class GoogleSheetsService:
             ws = _sheets_retry(_open)
             all_values = _sheets_retry(ws.get_all_values)
 
+            # Refuse to clobber a populated local CSV with an empty/header-only
+            # remote sheet — that would silently destroy the entire inventory.
+            # If someone genuinely wants to wipe local data, they can clear the
+            # local file directly.
+            if not all_values or len(all_values) <= 1:
+                self.last_error_kind = 'not_found'
+                self.last_error_message = (
+                    f'Sheets backup contained {len(all_values)} row(s) — '
+                    'refused to overwrite local CSV with empty data.'
+                )
+                logger.error(
+                    f"pull_instruments aborted: remote sheet has {len(all_values)} rows "
+                    "(would have wiped local data)"
+                )
+                return False
+
             with locked_file_path(self.instruments_csv):
                 with open(self.instruments_csv, 'w', newline='', encoding='utf-8') as f:
                     writer = csv.writer(f)
                     writer.writerows(all_values)
 
-            print("✓ Instruments restored from Google Sheets")
+            # The CSV was just rewritten under the model's feet; drop the cache
+            # so the next read returns the restored rows instead of stale ones.
+            if self.instrument_model is not None:
+                try:
+                    self.instrument_model._invalidate_cache()
+                except Exception as cache_err:
+                    logger.warning(f"Failed to invalidate instrument cache after pull: {cache_err}")
+
+            self.last_error_kind = None
+            self.last_error_message = ''
+            logger.info(f"Instruments restored from Google Sheets ({len(all_values) - 1} row(s))")
             return True
         except Exception as e:
-            if 'invalid_grant' in str(e).lower() or '401' in str(e):
+            kind = _classify_sheets_error(e)
+            self.last_error_kind = kind
+            self.last_error_message = str(e)
+            if kind == 'auth':
                 self._gspread_client = None
-            print(f"✗ Error pulling from Google Sheets: {e}")
+            logger.error(f"Error pulling from Google Sheets ({kind}): {e}", exc_info=True)
             return False
     
     def _get_cached_requests(self, include_processed, ttl_seconds):
@@ -142,6 +239,24 @@ class GoogleSheetsService:
     def invalidate_requests_cache(self):
         """Clear cached checkout requests (after approve/deny)."""
         self._requests_cache = {}
+
+    def describe_last_error(self):
+        """Return an admin-friendly description of the last failure, or '' if none."""
+        kind = self.last_error_kind
+        if not kind:
+            return ''
+        # If we have a precise inline message (e.g. the empty-sheet guard),
+        # surface it directly so the admin sees what actually happened.
+        if self.last_error_message and 'refused to overwrite' in self.last_error_message:
+            return self.last_error_message
+        suffixes = {
+            'auth': 'Google credentials are invalid or expired — re-upload the service-account JSON.',
+            'quota': 'Google API quota exceeded — please retry in a minute.',
+            'not_found': 'Spreadsheet or worksheet was not found — check the IDs in config.',
+            'network': 'Network error talking to Google — check connectivity and retry.',
+            'unknown': 'Unexpected error talking to Google Sheets — see logs/errors.log.',
+        }
+        return suffixes.get(kind, suffixes['unknown'])
 
     def get_checkout_requests(self, instrument_model, include_processed=False, use_cache=True, cache_ttl=60):
         """
@@ -217,13 +332,18 @@ class GoogleSheetsService:
             if use_cache:
                 cache_key = f"requests_{include_processed}"
                 self._requests_cache[cache_key] = (time.time(), requests)
+            self.last_error_kind = None
+            self.last_error_message = ''
             return requests
         except Exception as e:
-            if 'invalid_grant' in str(e).lower() or '401' in str(e):
+            kind = _classify_sheets_error(e)
+            self.last_error_kind = kind
+            self.last_error_message = str(e)
+            if kind == 'auth':
                 self._gspread_client = None
-            print(f"✗ Error fetching checkout requests: {e}")
+            logger.error(f"Error fetching checkout requests ({kind}): {e}", exc_info=True)
             return []
-    
+
     def get_single_request(self, row_number):
         """Fetch a single checkout request by row number."""
         config = self.config
@@ -257,11 +377,16 @@ class GoogleSheetsService:
             
             mapped['status'] = statuses.get(row_number, {}).get('status', 'pending')
             mapped['row_number'] = row_number
+            self.last_error_kind = None
+            self.last_error_message = ''
             return mapped
         except Exception as e:
-            if 'invalid_grant' in str(e).lower() or '401' in str(e):
+            kind = _classify_sheets_error(e)
+            self.last_error_kind = kind
+            self.last_error_message = str(e)
+            if kind == 'auth':
                 self._gspread_client = None
-            print(f"✗ Error fetching checkout row {row_number}: {e}")
+            logger.error(f"Error fetching checkout row {row_number} ({kind}): {e}", exc_info=True)
             return None
     
     def _map_checkout_fields(self, header, row_values):
@@ -320,7 +445,7 @@ class GoogleSheetsService:
         Returns:
             List of request dictionaries
         """
-        from datetime import datetime
+        from app.utils.helpers import get_current_graduating_year
         config = self.config
         if not config.get('GOOGLE_SHEETS_ENABLED', False):
             return []
@@ -374,10 +499,17 @@ class GoogleSheetsService:
 
                 instrument_email = (instrument.get('student_email') or '').strip().lower()
                 instrument_id    = (instrument.get('student_id') or '').strip()
-                email_match = mapped.get('student_email', '').strip().lower() == instrument_email and bool(instrument_email)
-                id_match    = mapped.get('student_id', '').strip() == instrument_id and bool(instrument_id)
+                submitted_email = mapped.get('student_email', '').strip().lower()
+                submitted_id = mapped.get('student_id', '').strip()
+
+                # Tri-state comparisons:
+                # True  -> definite match
+                # False -> definite mismatch
+                # None  -> cannot compare because stored record is missing data
+                email_match = None if not instrument_email else (submitted_email == instrument_email)
+                id_match = None if not instrument_id else (submitted_id == instrument_id)
                 grad_year   = instrument.get('grad_year', '')
-                focus_year  = int(config.get('CHECKIN_GRADUATING_YEAR') or datetime.now().year)
+                focus_year  = get_current_graduating_year(config)
                 try:
                     is_senior = bool(grad_year) and int(grad_year) <= focus_year
                 except (ValueError, TypeError):
@@ -389,6 +521,9 @@ class GoogleSheetsService:
                     **mapped,
                     'type': 'renewal',
                     'student_name': instrument.get('student_name', ''),
+                    # Renewal forms typically don't re-ask grad year; fall back to
+                    # the instrument record so the UI can still show it.
+                    'grad_year': mapped.get('grad_year') or grad_year or '',
                     'instrument_brand': instrument.get('brand', 'N/A'),
                     'instrument_type': instrument.get('instrument_type', 'N/A'),
                     'instrument_condition': instrument.get('condition', 'N/A'),
@@ -403,11 +538,16 @@ class GoogleSheetsService:
             if use_cache:
                 cache_key = f"renewal_requests_{include_processed}"
                 self._renewal_cache[cache_key] = (time.time(), requests)
+            self.last_error_kind = None
+            self.last_error_message = ''
             return requests
         except Exception as e:
-            if 'invalid_grant' in str(e).lower() or '401' in str(e):
+            kind = _classify_sheets_error(e)
+            self.last_error_kind = kind
+            self.last_error_message = str(e)
+            if kind == 'auth':
                 self._gspread_client = None
-            print(f"✗ Error fetching renewal requests: {e}")
+            logger.error(f"Error fetching renewal requests ({kind}): {e}", exc_info=True)
             return []
 
     def get_single_renewal_request(self, row_number):
@@ -445,11 +585,16 @@ class GoogleSheetsService:
             mapped['status'] = statuses.get(row_number, {}).get('status', 'pending')
             mapped['row_number'] = row_number
             mapped['type'] = 'renewal'
+            self.last_error_kind = None
+            self.last_error_message = ''
             return mapped
         except Exception as e:
-            if 'invalid_grant' in str(e).lower() or '401' in str(e):
+            kind = _classify_sheets_error(e)
+            self.last_error_kind = kind
+            self.last_error_message = str(e)
+            if kind == 'auth':
                 self._gspread_client = None
-            print(f"✗ Error fetching renewal row {row_number}: {e}")
+            logger.error(f"Error fetching renewal row {row_number} ({kind}): {e}", exc_info=True)
             return None
 
     def _map_renewal_fields(self, header, row_values):

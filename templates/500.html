@@ -13,6 +13,11 @@
             An unexpected error occurred on our end.<br>
             The issue has been logged. Please try again, or contact your administrator if it persists.
         </p>
+        {% if request_id %}
+        <p class="text-muted small mb-4">
+            Reference ID: <code>{{ request_id }}</code>
+        </p>
+        {% endif %}
         <a href="{{ url_for('admin.dashboard') }}" class="btn btn-primary mr-2">
             <i class="fas fa-home"></i> Go to Dashboard
         </a>

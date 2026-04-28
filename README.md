@@ -64,6 +64,42 @@ A Flask-based web application for managing music school instrument inventory, ch
    - Generate signup codes for other users (👤 dropdown → "Generate Sign-Up Code")
    - Add instruments to your inventory
 
+## Docker / TrueNAS Quick Start
+
+### Pull and Run (local Docker)
+```bash
+docker run --rm -p 5000:5000 \
+   -v /path/to/data:/app/data \
+   -v /path/to/logs:/app/logs \
+   -v /path/to/uploads:/app/static/uploads \
+   -v /path/to/config:/app/config \
+   -v /path/to/google_ServiceAccount:/app/google_ServiceAccount \
+   ghcr.io/itsrecharge/instrument-asset-tracking:v1.0.1
+```
+
+### TrueNAS SCALE (iX Apps)
+- Repository: `ghcr.io/itsrecharge/instrument-asset-tracking`
+- Tag: `v1.0.1`
+- Container Port: `5000`
+- Host Port: choose a stable NodePort (example `30501`)
+- Mount `/app/static/uploads` for uploads
+
+#### Create folders (TrueNAS Shell)
+```bash
+mkdir -p /mnt/<POOL>/instrument-asset-tracking/{data,logs,uploads,config,google_ServiceAccount}
+```
+
+If you are running `v1.0.1` or earlier and see `NameError: name 'SECRET_KEY' is not defined`,
+create `/mnt/<POOL>/instrument-asset-tracking/config/__init__.py` with:
+
+```bash
+cat > /mnt/<POOL>/instrument-asset-tracking/config/__init__.py <<'PY'
+from config.config import *
+PY
+```
+
+This is fixed in `v1.0.2+`.
+
 ## Features Overview
 
 ### � Public Pages (Toggleable)

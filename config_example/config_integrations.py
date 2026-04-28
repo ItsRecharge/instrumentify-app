@@ -3,6 +3,10 @@ External Integrations Configuration Module - QUICKSTART EXAMPLE
 
 Settings for Google Sheets and Email notifications.
 Both features disabled by default - enable when ready.
+
+Sensitive values (SMTP password, service-account path) can be overridden by
+environment variables at startup — see app.py. Keep each assignment on a
+single line so the admin settings page can round-trip them via regex.
 """
 
 # ============================================

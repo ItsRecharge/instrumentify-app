@@ -8,7 +8,7 @@ from datetime import datetime
 from flask import Blueprint, current_app, request, redirect, url_for, session, flash, render_template, jsonify
 from werkzeug.utils import secure_filename
 
-from app.utils.helpers import allowed_file, validate_mime_type, get_dropdown_values, clear_dropdown_cache, compute_due_date_for_term
+from app.utils.helpers import allowed_file, validate_mime_type, get_dropdown_values, clear_dropdown_cache, compute_due_date_for_term, get_current_graduating_year, push_to_sheets_if_enabled
 from app.utils.security import escape_csv_value, sanitize_notes, validate_uuid
 
 
@@ -154,8 +154,7 @@ def delete_instrument(uuid_code):
                 'warning'
             )
 
-        if current_app.config.get('GOOGLE_SHEETS_ENABLED') and current_app.config.get('GOOGLE_SHEETS_BACKUP_MODE') == 'on_edit':
-            current_app.google_sheets.push_instruments()
+        push_to_sheets_if_enabled('deletion')
     else:
         flash(f'Instrument deletion failed: No instrument with UUID "{uuid_code}" was found. '
               f'It may have already been deleted.', 'error')
@@ -175,9 +174,12 @@ def save_notes(uuid_code):
     new_notes = escape_csv_value(new_notes, current_app.config.get('SECURITY_CSV_ESCAPING', True))
 
     if current_app.instrument_model.update(uuid_code, {'notes': new_notes}):
+        # Notes save is AJAX, so we can't flash; report sheets-backup failure
+        # in the JSON payload so the frontend can decide whether to surface it.
+        sheets_ok = True
         if current_app.config.get('GOOGLE_SHEETS_ENABLED') and current_app.config.get('GOOGLE_SHEETS_BACKUP_MODE') == 'on_edit':
-            current_app.google_sheets.push_instruments()
-        return {'success': True}
+            sheets_ok = current_app.google_sheets.push_instruments()
+        return {'success': True, 'sheets_backup_ok': sheets_ok}
     return {'error': f'Failed to save notes: Instrument with UUID "{uuid_code}" not found'}, 404
 
 
@@ -215,7 +217,7 @@ def admin_checkin():
     checked_out = [i for i in instruments if i.get('checked_out') == 'Yes']
     checked_out_count = len(checked_out)
 
-    focus_grad_year = str(current_app.config.get('CHECKIN_GRADUATING_YEAR') or datetime.now().year)
+    focus_grad_year = str(get_current_graduating_year(current_app.config))
     grad_year_options = sorted({
         str(i.get('grad_year', '')).strip()
         for i in checked_out
@@ -358,78 +360,6 @@ def compute_renewal_date():
     return jsonify({'due_date': new_due.isoformat() if new_due else None})
 
 
-@instruments_bp.route('/admin/renew-instrument', methods=['POST'])
-def renew_instrument():
-    """Extend a checked-out instrument's due date in place."""
-    if 'user' not in session:
-        return jsonify({'success': False, 'error': 'Unauthorized'}), 401
-
-    data = request.get_json()
-    uuid_code = (data.get('uuid') or '').strip()
-    new_term = (data.get('new_term') or '').strip()
-    if not uuid_code or not new_term:
-        return jsonify({'success': False, 'error': 'UUID and term are required'})
-
-    instrument = current_app.instrument_model.get_by_uuid(uuid_code)
-    if not instrument:
-        return jsonify({'success': False, 'error': 'Instrument not found'})
-    if instrument.get('checked_out') != 'Yes':
-        return jsonify({'success': False, 'error': 'Instrument is not currently checked out'})
-
-    # Senior restriction: graduating students cannot renew
-    grad_year_val = (instrument.get('grad_year') or '').strip()
-    if grad_year_val:
-        try:
-            focus_grad_year = int(current_app.config.get('CHECKIN_GRADUATING_YEAR') or datetime.now().year)
-            if int(grad_year_val) <= focus_grad_year:
-                return jsonify({
-                    'success': False,
-                    'error': f'Students graduating in {grad_year_val} cannot renew — please check in the instrument instead.'
-                })
-        except (ValueError, TypeError):
-            pass
-
-    new_due = compute_due_date_for_term(
-        datetime.now(), new_term, current_app.config,
-        grad_year=instrument.get('grad_year')
-    )
-    if not new_due:
-        return jsonify({'success': False, 'error': 'Could not compute a due date for the selected term'})
-
-    current_app.instrument_model.update(uuid_code, {
-        'due_date': new_due.isoformat(),
-        'checkout_term': new_term,
-    })
-
-    admin_user = session.get('user', 'Unknown')
-    current_app.checkout_history.add_entry(
-        instrument_uuid=uuid_code,
-        student_name=instrument.get('student_name', ''),
-        student_email=instrument.get('student_email', ''),
-        student_id=instrument.get('student_id', ''),
-        grad_year=instrument.get('grad_year', ''),
-        checkout_term=new_term,
-        condition_images='',
-        action_type='renewal',
-        admin_notes=f'Renewed by {admin_user} — new term: {new_term}, new due: {new_due}',
-    )
-
-    student_email = (instrument.get('student_email') or '').strip()
-    if student_email:
-        instrument_info = {
-            'brand': instrument.get('brand', 'N/A'),
-            'type': instrument.get('instrument_type', 'N/A'),
-            'uuid': uuid_code,
-        }
-        current_app.email_service.send_renewal_notification(
-            student_email, instrument.get('student_name', ''),
-            instrument_info, new_term, new_due
-        )
-
-    current_app.logger.info(f"Instrument {uuid_code} renewed by {admin_user} (term={new_term}, due={new_due})")
-    return jsonify({'success': True, 'new_due_date': new_due.isoformat()})
-
-
 @instruments_bp.route('/backup_instruments', methods=['POST'])
 def backup_instruments():
     """Manual backup to Google Sheets."""
@@ -443,9 +373,8 @@ def backup_instruments():
     if current_app.google_sheets.push_instruments():
         flash('✓ Instruments backed up to Google Sheets!', 'success')
     else:
-        flash('✗ Failed to backup to Google Sheets. '
-              'Possible issues: Check credentials file path, spreadsheet ID, worksheet name, '
-              'and internet connection. See application logs for details.', 'error')
+        detail = current_app.google_sheets.describe_last_error() or 'See logs/errors.log for details.'
+        flash(f'✗ Failed to backup to Google Sheets. {detail}', 'error')
 
     return redirect(url_for('instruments.list_instruments'))
 
@@ -463,9 +392,8 @@ def restore_instruments():
     if current_app.google_sheets.pull_instruments():
         flash('✓ Instruments restored from Google Sheets!', 'success')
     else:
-        flash('✗ Failed to restore from Google Sheets. '
-              'Possible issues: Check credentials, spreadsheet access permissions, '
-              'worksheet name, and data format. See logs for details.', 'error')
+        detail = current_app.google_sheets.describe_last_error() or 'See logs/errors.log for details.'
+        flash(f'✗ Failed to restore from Google Sheets. {detail}', 'error')
 
     return redirect(url_for('instruments.list_instruments'))
 
@@ -500,7 +428,7 @@ def renew_instrument():
 
     # Senior restriction: block graduating seniors and already-graduated students
     grad_year_str = str(instrument.get('grad_year', '')).strip()
-    focus_grad_year_str = str(current_app.config.get('CHECKIN_GRADUATING_YEAR') or '')
+    focus_grad_year_str = str(get_current_graduating_year(current_app.config))
     try:
         grad_year = int(grad_year_str) if grad_year_str else None
         focus_grad_year = int(focus_grad_year_str) if focus_grad_year_str else None
@@ -544,13 +472,15 @@ def _perform_renewal(instrument, new_term, admin_user, condition_images=''):
         if new_due is None:
             return False, 'Could not compute new due date for term.'
 
+        failed_image_ids = []
         if current_app.storage_manager and condition_images:
             result = current_app.storage_manager.process_checkout_images(
-                instrument['uuid'], condition_images, current_app.config.get('UPLOAD_FOLDER', 'static/uploads')
+                condition_images, instrument['uuid'], datetime.now()
             )
             local_image_paths = ','.join(result.get('local_paths', []))
             cloud_file_ids = ','.join(result.get('cloud_file_ids', []))
             storage_location = result.get('storage_location', 'none')
+            failed_image_ids = result.get('failed_file_ids', [])
         else:
             local_image_paths = cloud_file_ids = ''
             storage_location = 'none'
@@ -559,6 +489,10 @@ def _perform_renewal(instrument, new_term, admin_user, condition_images=''):
             instrument['uuid'],
             {'due_date': new_due.isoformat(), 'checkout_term': new_term},
         )
+
+        renewal_notes = f"Renewed by {admin_user} — new term: {new_term}, new due: {new_due}"
+        if failed_image_ids:
+            renewal_notes += f" | WARNING: {len(failed_image_ids)} image(s) failed to save: {','.join(failed_image_ids)}"
 
         current_app.checkout_history.add_entry(
             instrument_uuid=instrument['uuid'],
@@ -569,7 +503,7 @@ def _perform_renewal(instrument, new_term, admin_user, condition_images=''):
             checkout_term=new_term,
             condition_images=condition_images,
             action_type='renewal',
-            admin_notes=f"Renewed by {admin_user} — new term: {new_term}, new due: {new_due}",
+            admin_notes=renewal_notes,
             local_image_paths=local_image_paths,
             cloud_file_ids=cloud_file_ids,
             storage_location=storage_location,
@@ -784,8 +718,7 @@ def _handle_add_instrument():
 
     flash('Instrument added successfully!', 'success')
 
-    if current_app.config.get('GOOGLE_SHEETS_ENABLED') and current_app.config.get('GOOGLE_SHEETS_BACKUP_MODE') == 'on_edit':
-        current_app.google_sheets.push_instruments()
+    push_to_sheets_if_enabled('add')
 
     return redirect(url_for('instruments.add_instrument'))
 
@@ -814,7 +747,6 @@ def _handle_edit_instrument(uuid_code):
     
     flash('Instrument updated successfully!', 'success')
 
-    if current_app.config.get('GOOGLE_SHEETS_ENABLED') and current_app.config.get('GOOGLE_SHEETS_BACKUP_MODE') == 'on_edit':
-        current_app.google_sheets.push_instruments()
+    push_to_sheets_if_enabled('edit')
 
     return redirect(url_for('instruments.list_instruments'))
