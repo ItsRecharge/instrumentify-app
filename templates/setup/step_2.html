@@ -7,16 +7,6 @@
   <form id="step-form" novalidate>
 
     <div class="field-group">
-      <label class="field-label" for="loan_period_days">
-        Checkout Loan Period (days)
-        <span class="info-icon" data-tooltip="How many days a student can keep an instrument before it's overdue. Default: 90.">ⓘ</span>
-      </label>
-      <input type="number" id="loan_period_days" name="loan_period_days" class="field-input"
-             value="{{ config.get('CHECKOUT_LOAN_PERIOD_DAYS', 90) }}" min="1" max="365">
-      <span class="field-error" id="loan_period_days-error"></span>
-    </div>
-
-    <div class="field-group">
       <label class="field-label" for="school_year_start">
         School Year Start (MM-DD)
         <span class="info-icon" data-tooltip="First day of the school year in MM-DD format. Used to calculate term boundaries. e.g. 08-15">ⓘ</span>
@@ -34,16 +24,11 @@
       <input type="text" id="school_year_end" name="school_year_end" class="field-input"
              value="{{ config.get('SCHOOL_YEAR_END_MM_DD', '06-15') }}" placeholder="06-15" maxlength="5">
       <span class="field-error" id="school_year_end-error"></span>
-    </div>
-
-    <div class="field-group">
-      <label class="field-label" for="graduating_year">
-        Focus Graduating Year
-        <span class="info-icon" data-tooltip="The graduation year shown prominently in check-in workflows. Update each school year.">ⓘ</span>
-      </label>
-      <input type="number" id="graduating_year" name="graduating_year" class="field-input"
-             value="{{ config.get('CHECKIN_GRADUATING_YEAR', 2026) }}" min="2020" max="2040">
-      <span class="field-error" id="graduating_year-error"></span>
+      <small class="field-help">
+        Loan duration is set per checkout by the term selected on the Google Form
+        (School Year, Summer, or Both) and bounded by these dates.
+        The focus graduating year auto-advances when the school year rolls over.
+      </small>
     </div>
 
     <div class="field-group">

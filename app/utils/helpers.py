@@ -3,8 +3,9 @@
 import os
 import csv
 import json
+import calendar
 import mimetypes
-from datetime import datetime, date, timedelta
+from datetime import datetime, date
 from flask import flash, current_app
 from app.utils.cache import SimpleCache
 
@@ -280,61 +281,100 @@ def get_term_due_dates(config, from_dt=None):
 def compute_due_date_for_term(checkout_dt, checkout_term, config, grad_year=None):
     """Compute due date based on checkout term and configured school year boundaries.
 
-    Terms supported: school year, summer, both (and common variations, case-insensitive).
-    Falls back to loan period if configuration is missing or invalid.
+    Terms: school year, summer, both (case-insensitive, common variations accepted).
+    Missing or unrecognized terms are treated as 'school year'.
     """
-    loan_days = config.get('CHECKOUT_LOAN_PERIOD_DAYS', 90)
-    
     if not isinstance(checkout_dt, datetime):
         try:
             checkout_dt = datetime.fromisoformat(str(checkout_dt))
         except Exception:
-            return (datetime.now().date() + timedelta(days=loan_days))
+            checkout_dt = datetime.now()
 
     start_mmdd, end_mmdd = _resolve_school_year_mmdd(config, grad_year)
-
-    if not start_mmdd or not end_mmdd:
-        return (checkout_dt + timedelta(days=loan_days)).date()
+    if not start_mmdd:
+        start_mmdd = (8, 15)
+    if not end_mmdd:
+        end_mmdd = (6, 15)
 
     today_date = checkout_dt.date()
-    try:
-        current_start, current_end = _school_year_bounds(today_date, start_mmdd, end_mmdd)
-    except ValueError:
-        return (checkout_dt + timedelta(days=loan_days)).date()
+    _, current_end = _school_year_bounds(today_date, start_mmdd, end_mmdd)
 
-    # Calculate next cycle start/end for summer/both
     next_start_year = today_date.year
-    try:
-        next_start = date(next_start_year, start_mmdd[0], start_mmdd[1])
-    except ValueError:
-        return (checkout_dt + timedelta(days=loan_days)).date()
+    next_start = date(next_start_year, start_mmdd[0], start_mmdd[1])
     if next_start <= today_date:
-        try:
-            next_start = date(next_start_year + 1, start_mmdd[0], start_mmdd[1])
-        except ValueError:
-            return (checkout_dt + timedelta(days=loan_days)).date()
+        next_start = date(next_start_year + 1, start_mmdd[0], start_mmdd[1])
 
-    try:
-        next_cycle_start, next_cycle_end = _school_year_bounds(next_start, start_mmdd, end_mmdd)
-    except ValueError:
-        return (checkout_dt + timedelta(days=loan_days)).date()
+    _, next_cycle_end = _school_year_bounds(next_start, start_mmdd, end_mmdd)
 
-    # Normalize term - case insensitive and handle common variations
     term = (checkout_term or '').strip().lower().replace('-', ' ').replace('_', ' ')
-    
-    # Handle common term variations
-    school_year_terms = ['school year', 'schoolyear', 'academic year', 'year', 'full year']
+
     summer_terms = ['summer', 'summer term', 'summer session']
     both_terms = ['both', 'full', 'extended', 'year plus summer', 'all year']
-    
-    if term in school_year_terms:
-        return current_end
+
     if term in summer_terms:
-        # Due at start of next school year
         return next_start
     if term in both_terms:
-        # Keep through the following school year end
         return next_cycle_end
 
-    # Fallback to loan period when term is unknown
-    return (checkout_dt + timedelta(days=loan_days)).date()
+    return current_end
+
+
+def _coerce_to_date(value):
+    """Best-effort coercion of date/datetime/string input to a date object.
+
+    Accepts ISO-format strings and the Google Forms timestamp format
+    (M/D/YYYY H:MM:SS) so renewal-window checks can compare against either
+    stored due dates or raw form submission timestamps.
+    """
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    raw = str(value).strip()
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw).date()
+    except (ValueError, TypeError):
+        pass
+    for fmt in ('%m/%d/%Y %H:%M:%S', '%m/%d/%Y', '%Y-%m-%d %H:%M:%S'):
+        try:
+            return datetime.strptime(raw, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def is_within_renewal_window(submission_dt, due_dt, config):
+    """Decide whether a renewal request was submitted inside the acceptance window.
+
+    Returns (True, None) when due_dt - RENEWAL_WINDOW_MONTHS_BEFORE_END <=
+    submission_dt <= due_dt. Otherwise returns (False, reason) with reason in
+    {'too_early', 'too_late'} so callers can pick the right rejection message.
+    """
+    months = config.get('RENEWAL_WINDOW_MONTHS_BEFORE_END', 2)
+    try:
+        months = int(months)
+    except (ValueError, TypeError):
+        months = 2
+    if months < 1:
+        months = 1
+
+    submission_date = _coerce_to_date(submission_dt)
+    due_date = _coerce_to_date(due_dt)
+    if submission_date is None or due_date is None:
+        return False, 'too_early'
+
+    open_year = due_date.year
+    open_month = due_date.month - months
+    while open_month <= 0:
+        open_month += 12
+        open_year -= 1
+    open_day = min(due_date.day, calendar.monthrange(open_year, open_month)[1])
+    open_date = date(open_year, open_month, open_day)
+
+    if submission_date < open_date:
+        return False, 'too_early'
+    if submission_date > due_date:
+        return False, 'too_late'
+    return True, None

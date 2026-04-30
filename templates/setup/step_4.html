@@ -112,7 +112,7 @@
           <i class="fas fa-image"></i> Upload Favicon
         </button>
         <span class="creds-upload-status" id="favicon-upload-status">
-          {% if config.get('FAVICON_PATH') %}
+          {% if favicon_present %}
             <i class="fas fa-check-circle" style="color:#34C759"></i> {{ config.get('FAVICON_PATH') }}
           {% else %}
             No file chosen

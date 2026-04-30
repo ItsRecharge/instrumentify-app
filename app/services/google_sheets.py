@@ -445,7 +445,7 @@ class GoogleSheetsService:
         Returns:
             List of request dictionaries
         """
-        from app.utils.helpers import get_current_graduating_year
+        from app.utils.helpers import get_current_graduating_year, is_within_renewal_window
         config = self.config
         if not config.get('GOOGLE_SHEETS_ENABLED', False):
             return []
@@ -515,6 +515,19 @@ class GoogleSheetsService:
                 except (ValueError, TypeError):
                     is_senior = False
 
+                # Renewal acceptance window: reject submissions outside the
+                # configured month-window before the instrument's due date.
+                # Skipped when the instrument is missing or has no due_date —
+                # those cases are handled by the existing not-checked-out logic.
+                window_ok = True
+                window_reason = None
+                instrument_due_date = instrument.get('due_date', '') if instrument else ''
+                submission_timestamp = mapped.get('timestamp', '')
+                if instrument_due_date and submission_timestamp:
+                    window_ok, window_reason = is_within_renewal_window(
+                        submission_timestamp, instrument_due_date, config
+                    )
+
                 requests.append({
                     'row_number': idx,
                     'status': status,
@@ -529,10 +542,13 @@ class GoogleSheetsService:
                     'instrument_condition': instrument.get('condition', 'N/A'),
                     'instrument_images': instrument.get('images', ''),
                     'instrument_uuid': instrument.get('uuid', ''),
+                    'instrument_due_date': instrument_due_date,
                     'instrument_found': bool(instrument),
                     'email_match': email_match,
                     'id_match': id_match,
                     'is_senior': is_senior,
+                    'window_ok': window_ok,
+                    'window_reason': window_reason,
                 })
 
             if use_cache:

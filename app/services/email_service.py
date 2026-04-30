@@ -1511,6 +1511,31 @@ class ReturnReminderTracker:
 
             atomic_write_csv(self.csv_file, self.FIELDNAMES, rows)
 
+    def rename_uuid(self, old_uuid, new_uuid):
+        """Rewrite every reminder row's instrument_uuid from old_uuid to new_uuid."""
+        old_uuid = (old_uuid or '').strip()
+        new_uuid = (new_uuid or '').strip()
+        if not old_uuid or not new_uuid or old_uuid == new_uuid:
+            return 0
+        renamed = 0
+        with locked_file_path(self.csv_file):
+            self._cache = {
+                (new_uuid if k == old_uuid else k, due) for (k, due) in self._cache
+            }
+            if not os.path.exists(self.csv_file):
+                return 0
+            rows = []
+            with open(self.csv_file, 'r', encoding='utf-8') as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    if (row.get('instrument_uuid') or '').strip() == old_uuid:
+                        row['instrument_uuid'] = new_uuid
+                        renamed += 1
+                    rows.append(row)
+            if renamed:
+                atomic_write_csv(self.csv_file, self.FIELDNAMES, rows)
+        return renamed
+
 
 class DailyAdminSummaryQueue:
     """Queue new checkout requests for a single daily admin summary."""

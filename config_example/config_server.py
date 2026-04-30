@@ -29,8 +29,9 @@ RENEWAL_EMAILED_CSV_FILENAME = 'data/renewal_emailed.csv'
 DAILY_ADMIN_SUMMARY_CSV_FILENAME = 'data/daily_admin_summary.csv'
 DAILY_ADMIN_SUMMARY_SENT_LOG = 'data/daily_admin_summary_sent.txt'
 
-# Checkout duration and reminders
-CHECKOUT_LOAN_PERIOD_DAYS = 90
+# Checkout reminders
+# Loan duration is determined per-checkout by term (school year / summer / both)
+# against SCHOOL_YEAR_START_MM_DD / SCHOOL_YEAR_END_MM_DD; there is no day-count config.
 CHECKOUT_RETURN_REMINDERS_ENABLED = True
 CHECKOUT_REMINDER_DAYS_BEFORE = 2
 # Staged reminders (days relative to due date): positive = before due, 0 = day-of, negative = overdue
@@ -49,8 +50,10 @@ SCHOOL_YEAR_END_MM_DD = '06-15'
 # }
 SCHOOL_YEAR_COHORT_OVERRIDES = {}
 
-# Focus graduation year shown in check-in workflows
-CHECKIN_GRADUATING_YEAR = 2026
+# Renewal acceptance window: requests submitted earlier than this many months
+# before the instrument's due date are auto-rejected. Late submissions
+# (after the due date) are also auto-rejected.
+RENEWAL_WINDOW_MONTHS_BEFORE_END = 2
 
 # ============================================
 # SIGNUP CODE SETTINGS

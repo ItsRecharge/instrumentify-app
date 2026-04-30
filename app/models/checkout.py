@@ -78,6 +78,26 @@ class CheckoutHistory:
         except FileNotFoundError:
             return []
 
+    def rename_uuid(self, old_uuid, new_uuid):
+        """Rewrite every history row's instrument_uuid from old_uuid to new_uuid."""
+        if not old_uuid or not new_uuid or old_uuid == new_uuid:
+            return 0
+        renamed = 0
+        with locked_file_path(self.csv_file):
+            if not os.path.exists(self.csv_file):
+                return 0
+            rows = []
+            with open(self.csv_file, 'r', encoding='utf-8') as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    if (row.get('instrument_uuid') or '').strip() == old_uuid:
+                        row['instrument_uuid'] = new_uuid
+                        renamed += 1
+                    rows.append(row)
+            if renamed:
+                atomic_write_csv(self.csv_file, self.FIELDNAMES, rows)
+        return renamed
+
     def log_checkout(self, uuid, student_name, student_email='', student_id='', grad_year='', checkout_term='', condition_out='', admin_user='Unknown', admin_notes=''):
         """Compatibility helper for manual checkout logging."""
         note_parts = [admin_notes or f'Manual checkout - {checkout_term or "Unknown"}']

@@ -26,16 +26,16 @@
   <div class="review-section">
     <div class="review-section-title">School & Checkout</div>
     <div class="review-row">
-      <span class="review-key">Loan Period</span>
-      <span class="review-val">{{ config.get('CHECKOUT_LOAN_PERIOD_DAYS', 90) }} days</span>
-    </div>
-    <div class="review-row">
       <span class="review-key">School Year</span>
       <span class="review-val">{{ config.get('SCHOOL_YEAR_START_MM_DD', '08-15') }} → {{ config.get('SCHOOL_YEAR_END_MM_DD', '06-15') }}</span>
     </div>
     <div class="review-row">
-      <span class="review-key">Graduating Year</span>
-      <span class="review-val">{{ config.get('CHECKIN_GRADUATING_YEAR', '—') }}</span>
+      <span class="review-key">Renewal Window</span>
+      <span class="review-val">{{ config.get('RENEWAL_WINDOW_MONTHS_BEFORE_END', 2) }} month(s) before due date</span>
+    </div>
+    <div class="review-row">
+      <span class="review-key">Auto-Approve Renewals</span>
+      <span class="review-val">{{ 'Enabled' if feature_settings.get('auto_renew_enabled') else 'Disabled' }}</span>
     </div>
     <div class="review-row">
       <span class="review-key">Return Reminders</span>

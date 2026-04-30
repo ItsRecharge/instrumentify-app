@@ -7,6 +7,10 @@
     <div class="card-body">
         <h3 class="card-title text-center">Add a New Instrument</h3>
 
+        {% if error_msg %}
+        <div class="alert alert-danger" role="alert">{{ error_msg }}</div>
+        {% endif %}
+
         <form action="/add_instrument" method="POST" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
             <!-- Brand -->
@@ -38,14 +42,14 @@
             <!-- Serial Number -->
             <div class="form-group">
                 <label for="serial_number">Serial Number</label>
-                <input type="text" class="form-control" id="serial_number" name="serial_number" required maxlength="100">
+                <input type="text" class="form-control{% if error_field == 'serial_number' %} is-invalid{% endif %}" id="serial_number" name="serial_number" required maxlength="100" value="{{ form_data.serial_number if form_data else '' }}">
                 <small class="form-text text-muted">Maximum 100 characters</small>
             </div>
 
             <!-- UUID (from barcode, scanned or typed) -->
             <div class="form-group">
                 <label for="uuid">UUID (from barcode, scanned or typed)</label>
-                <input type="text" class="form-control" id="uuid" name="uuid" required placeholder="Scan or type the UUID here" maxlength="100">
+                <input type="text" class="form-control{% if error_field == 'uuid' %} is-invalid{% endif %}" id="uuid" name="uuid" required placeholder="Scan or type the UUID here" maxlength="100" value="{{ form_data.uuid if form_data else '' }}">
                 <small class="form-text text-muted">Maximum 100 characters. Allowed: letters, numbers, hyphens, underscores, dots, slashes, colons</small>
             </div>
 

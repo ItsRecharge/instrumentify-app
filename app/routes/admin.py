@@ -7,7 +7,7 @@ import io
 import json
 from flask import Blueprint, request, redirect, url_for, session, flash, render_template, jsonify, make_response, current_app
 from datetime import datetime
-from app.utils.helpers import compute_due_date_for_term, get_term_due_dates, push_to_sheets_if_enabled
+from app.utils.helpers import compute_due_date_for_term, get_term_due_dates, push_to_sheets_if_enabled, get_current_graduating_year
 from config import ADMIN_EMAIL
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/admin')
@@ -157,7 +157,7 @@ def settings():
             'SCHOOL_YEAR_START_MM_DD': _get_str('SCHOOL_YEAR_START_MM_DD', current_app.config.get('SCHOOL_YEAR_START_MM_DD', '08-15')),
             'SCHOOL_YEAR_END_MM_DD': _get_str('SCHOOL_YEAR_END_MM_DD', current_app.config.get('SCHOOL_YEAR_END_MM_DD', '06-15')),
             'SCHOOL_YEAR_COHORT_OVERRIDES': _get_str('SCHOOL_YEAR_COHORT_OVERRIDES', current_app.config.get('SCHOOL_YEAR_COHORT_OVERRIDES', '{}')),
-            'CHECKIN_GRADUATING_YEAR': _get_int('CHECKIN_GRADUATING_YEAR', current_app.config.get('CHECKIN_GRADUATING_YEAR', datetime.now().year)),
+            'RENEWAL_WINDOW_MONTHS_BEFORE_END': _get_int('RENEWAL_WINDOW_MONTHS_BEFORE_END', current_app.config.get('RENEWAL_WINDOW_MONTHS_BEFORE_END', 2)),
             # Landing/public
             'LANDING_PAGE_ENABLED': 'LANDING_PAGE_ENABLED' in request.form,
             'PUBLIC_CATALOG_ENABLED': 'PUBLIC_CATALOG_ENABLED' in request.form,
@@ -166,6 +166,10 @@ def settings():
             'LANDING_PAGE_SUBTITLE': _get_str('LANDING_PAGE_SUBTITLE', current_app.config.get('LANDING_PAGE_SUBTITLE', '')),
             'LANDING_PAGE_SHOW_STATS': 'LANDING_PAGE_SHOW_STATS' in request.form,
             'LANDING_PAGE_SHOW_FEATURES': 'LANDING_PAGE_SHOW_FEATURES' in request.form,
+            'LANDING_PAGE_SHOW_HERO_ICON': 'LANDING_PAGE_SHOW_HERO_ICON' in request.form,
+            'LANDING_PAGE_SHOW_NAVBAR_ICON': 'LANDING_PAGE_SHOW_NAVBAR_ICON' in request.form,
+            'LANDING_PAGE_SHOW_CHECKOUT_BUTTON': 'LANDING_PAGE_SHOW_CHECKOUT_BUTTON' in request.form,
+            'LANDING_PAGE_SHOW_RENEWAL_BUTTON': 'LANDING_PAGE_SHOW_RENEWAL_BUTTON' in request.form,
             'LANDING_PAGE_LOGO_PATH': _get_str('LANDING_PAGE_LOGO_PATH', current_app.config.get('LANDING_PAGE_LOGO_PATH', '')),
             'NAVBAR_USE_LOGO': 'NAVBAR_USE_LOGO' in request.form,
             'NAVBAR_LOGO_PATH': _get_str('NAVBAR_LOGO_PATH', current_app.config.get('NAVBAR_LOGO_PATH', '')),
@@ -174,6 +178,7 @@ def settings():
             'LANDING_PAGE_FOOTER_TEXT': _get_str('LANDING_PAGE_FOOTER_TEXT', current_app.config.get('LANDING_PAGE_FOOTER_TEXT', '')),
             # Server misc
             'SIGNUP_CODE_EXPIRATION_MINUTES': _get_int('SIGNUP_CODE_EXPIRATION_MINUTES', current_app.config.get('SIGNUP_CODE_EXPIRATION_MINUTES', 60)),
+            'APP_NAME': _get_str('APP_NAME', current_app.config.get('APP_NAME', '')),
         }
 
         # Normalize reminder stages into a comma-separated integer list.
@@ -261,7 +266,7 @@ def settings():
                 'SCHOOL_YEAR_START_MM_DD': 'config/config_server.py',
                 'SCHOOL_YEAR_END_MM_DD': 'config/config_server.py',
                 'SCHOOL_YEAR_COHORT_OVERRIDES': 'config/config_server.py',
-                'CHECKIN_GRADUATING_YEAR': 'config/config_server.py',
+                'RENEWAL_WINDOW_MONTHS_BEFORE_END': 'config/config_server.py',
                 'STORAGE_MANAGEMENT_ENABLED': 'config/config_integrations.py',
                 'GOOGLE_DRIVE_STORAGE_LIMIT_GB': 'config/config_integrations.py',
                 'GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT': 'config/config_integrations.py',
@@ -283,6 +288,10 @@ def settings():
                 'LANDING_PAGE_SUBTITLE': 'config/config_landing_page.py',
                 'LANDING_PAGE_SHOW_STATS': 'config/config_landing_page.py',
                 'LANDING_PAGE_SHOW_FEATURES': 'config/config_landing_page.py',
+                'LANDING_PAGE_SHOW_HERO_ICON': 'config/config_landing_page.py',
+                'LANDING_PAGE_SHOW_NAVBAR_ICON': 'config/config_landing_page.py',
+                'LANDING_PAGE_SHOW_CHECKOUT_BUTTON': 'config/config_landing_page.py',
+                'LANDING_PAGE_SHOW_RENEWAL_BUTTON': 'config/config_landing_page.py',
                 'LANDING_PAGE_LOGO_PATH': 'config/config_landing_page.py',
                 'NAVBAR_USE_LOGO': 'config/config_landing_page.py',
                 'NAVBAR_LOGO_PATH': 'config/config_landing_page.py',
@@ -290,6 +299,7 @@ def settings():
                 'FAVICON_PATH': 'config/config_landing_page.py',
                 'LANDING_PAGE_FOOTER_TEXT': 'config/config_landing_page.py',
                 'SIGNUP_CODE_EXPIRATION_MINUTES': 'config/config_server.py',
+                'APP_NAME': 'config/config.py',
             }
             
             # Group settings by config file
@@ -301,21 +311,25 @@ def settings():
                         files_to_update[config_file] = {}
                     files_to_update[config_file][setting_name] = setting_value
             
-            # Update each config file
+            # Update each config file. Track per-file failures so a partial
+            # write doesn't masquerade as success.
+            persistence_errors = []
+            verification_misses = []
+
             for config_file, settings in files_to_update.items():
                 config_path = os.path.join(current_app.base_dir, config_file)
-                
-                if os.path.exists(config_path):
+
+                if not os.path.exists(config_path):
+                    persistence_errors.append(f'{config_file}: file does not exist at {config_path}')
+                    continue
+
+                try:
                     with open(config_path, 'r', encoding='utf-8') as f:
                         config_content = f.read()
-                    
+
                     for setting_name, setting_value in settings.items():
                         # Use a callable replacement so re.sub does not re-interpret
                         # backslash sequences (e.g. \n, \g) inside repr(value).
-                        # A naive `replacement = f"... {repr(value)}"` corrupts the
-                        # config file when the value contains a newline because
-                        # re.sub turns the literal `\n` from repr back into a real
-                        # newline, breaking the file's syntax.
                         if isinstance(setting_value, bool):
                             pattern = rf'^({setting_name}\s*=\s*)(True|False)'
                             new_token = str(setting_value)
@@ -331,25 +345,52 @@ def settings():
                             config_content,
                             flags=re.MULTILINE,
                         )
-                    
+
                     with open(config_path, 'w', encoding='utf-8') as f:
                         f.write(config_content)
-                    
-                    current_app.logger.info(f"Updated config file: {config_file}")
-        except Exception as e:
-            current_app.logger.warning(f"Could not persist settings to file (changes still applied to runtime): {str(e)}")
-            persistence_failed = True
-        else:
-            persistence_failed = False
 
+                    # Read back and verify each setting actually shows the new value.
+                    # Catches silent regex misses (e.g. a key not present in the file
+                    # at all) and any post-write corruption.
+                    with open(config_path, 'r', encoding='utf-8') as f:
+                        verify_content = f.read()
+                    for setting_name, setting_value in settings.items():
+                        if isinstance(setting_value, bool):
+                            check = rf'^{setting_name}\s*=\s*{setting_value}\b'
+                        elif isinstance(setting_value, int):
+                            check = rf'^{setting_name}\s*=\s*{setting_value}\b'
+                        else:
+                            check = rf'^{setting_name}\s*=\s*{re.escape(repr(setting_value))}\s*$'
+                        if not re.search(check, verify_content, flags=re.MULTILINE):
+                            verification_misses.append(f'{config_file}: {setting_name} did not persist')
+
+                    current_app.logger.info(
+                        f"[Settings] persisted to {config_file}: {sorted(settings.keys())}"
+                    )
+                except Exception as e:
+                    persistence_errors.append(f'{config_file}: {type(e).__name__}: {e}')
+                    current_app.logger.error(
+                        f"[Settings] failed to persist {config_file}: {e}", exc_info=True
+                    )
+        except Exception as e:
+            persistence_errors = [f'unexpected error: {type(e).__name__}: {e}']
+            verification_misses = []
+            current_app.logger.error(
+                f"[Settings] outer save failure: {e}", exc_info=True
+            )
+
+        persistence_failed = bool(persistence_errors) or bool(verification_misses)
         safe_settings_to_log = _redact_sensitive(settings_to_update)
-        current_app.audit_logger.log('SETTINGS_SAVED', f'Settings updated by {session.get("user", "Unknown")}: {safe_settings_to_log}')
+        current_app.audit_logger.log(
+            'SETTINGS_SAVED',
+            f'Settings updated by {session.get("user", "Unknown")}: {safe_settings_to_log}'
+        )
         if persistence_failed:
+            details = '; '.join(persistence_errors + verification_misses)
             flash(
-                'Settings applied for this session, but could not be saved to disk. '
-                'Changes will be lost when the server restarts. '
-                'Check that the config directory is writable and try again.',
-                'warning'
+                'Settings could not be saved to disk: ' + details +
+                '. The change is live in this worker but will not survive a restart.',
+                'error'
             )
         else:
             flash('✓ Settings saved successfully! Changes applied immediately.', 'success')
@@ -375,6 +416,7 @@ def settings():
                          current_settings=current_settings,
                          feature_settings=current_app.feature_settings.load(),
                          audit_entries=audit_entries,
+                         current_graduating_year=get_current_graduating_year(current_app.config),
                          config=current_app.config)
 
 
@@ -496,13 +538,16 @@ def manual_checkout():
         notes = request.form.get('notes', '').strip()
         override = request.form.get('override') == 'true'
         
-        # Only UUID and student name are truly required for checkout
-        if not uuid or not student_name:
+        # UUID, student name, and checkout term are required. Without a term,
+        # the due date can't be computed correctly against the school year.
+        valid_terms = ('School Year', 'Summer', 'Both')
+        if not uuid or not student_name or checkout_term not in valid_terms:
             missing = []
             if not uuid: missing.append('UUID/Barcode')
             if not student_name: missing.append('Student Name')
+            if checkout_term not in valid_terms: missing.append('Checkout Term')
             flash(f'Required fields missing: {", ".join(missing)}. '
-                  f'Note: Email, Student ID, Grad Year, and Checkout Term are optional but recommended for record-keeping.', 'danger')
+                  f'Note: Email, Student ID, and Grad Year are optional but recommended for record-keeping.', 'danger')
             return redirect(url_for('admin.manual_checkout'))
         
         # Find instrument

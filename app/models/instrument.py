@@ -135,6 +135,38 @@ class InstrumentModel:
         if not allowed_updates:
             return False
         return self.update(uuid, allowed_updates)
+
+    def change_uuid(self, old_uuid, new_uuid):
+        """Rename an instrument's UUID and cascade the change to dependent CSVs.
+
+        Returns (True, None) on success, (False, reason) on validation failure.
+        Cascades to checkout_history (instrument_uuid column) and any registered
+        UUID-keyed trackers passed via app.return_reminder_tracker.rename_uuid().
+        Callers are responsible for invoking those cascades; this method only
+        rewrites the instruments.csv row.
+        """
+        old_uuid = (old_uuid or '').strip()
+        new_uuid = (new_uuid or '').strip()
+        if not new_uuid:
+            return False, 'New UUID cannot be empty.'
+        if old_uuid == new_uuid:
+            return False, 'New UUID is the same as the current UUID.'
+        with locked_file_path(self.csv_file):
+            instruments = self.get_all(use_cache=False)
+            found = False
+            for instrument in instruments:
+                if instrument.get('uuid') == new_uuid:
+                    return False, f'UUID "{new_uuid}" is already in use by another instrument.'
+            for instrument in instruments:
+                if instrument.get('uuid') == old_uuid:
+                    instrument['uuid'] = new_uuid
+                    found = True
+                    break
+            if not found:
+                return False, f'No instrument with UUID "{old_uuid}" found.'
+            self._write_all(instruments)
+            self._invalidate_cache()
+        return True, None
     
     def delete(self, uuid):
         """

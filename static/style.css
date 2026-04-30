@@ -1740,3 +1740,255 @@ textarea.form-control {
         grid-template-columns: 1fr;
     }
 }
+
+/* ============================================================
+   Settings layout v2: collapsible categories, right rail, search, info tooltips
+   ============================================================ */
+
+.settings-page-layout {
+    display: flex;
+    align-items: flex-start;
+    gap: 1.5rem;
+}
+
+.settings-main {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.settings-rail {
+    flex: 0 0 220px;
+    width: 220px;
+    position: sticky;
+    top: 1rem;
+    align-self: flex-start;
+    background: #fff;
+    border: 1px solid #e7edf1;
+    border-radius: 10px;
+    padding: 0.75rem 0.4rem;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+.settings-rail-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--clr-text-soft);
+    padding: 0.25rem 0.75rem 0.5rem;
+    margin: 0;
+}
+
+.settings-rail a {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 7px;
+    color: var(--clr-text);
+    font-size: 0.92rem;
+    text-decoration: none;
+    border-left: 3px solid transparent;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.settings-rail a:hover {
+    background: #f3f7fa;
+    text-decoration: none;
+}
+
+.settings-rail a.is-active {
+    background: #eef5fb;
+    border-left-color: var(--clr-brand-500);
+    font-weight: 600;
+}
+
+.settings-rail a i {
+    width: 16px;
+    color: var(--clr-brand-500);
+    text-align: center;
+}
+
+.settings-rail a.is-hidden {
+    display: none;
+}
+
+@media (max-width: 991px) {
+    .settings-page-layout {
+        display: block;
+    }
+    .settings-rail {
+        display: none;
+    }
+}
+
+/* Search bar */
+.settings-search-row {
+    position: relative;
+    margin-bottom: 1rem;
+}
+
+.settings-search-row input[type="search"] {
+    width: 100%;
+    padding: 0.6rem 2.4rem 0.6rem 2.4rem;
+    border: 1px solid #d4dde3;
+    border-radius: 8px;
+    font-size: 0.95rem;
+    background: #fff;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.settings-search-row input[type="search"]:focus {
+    border-color: var(--clr-brand-500);
+    box-shadow: 0 0 0 3px rgba(80, 130, 180, 0.18);
+    outline: none;
+}
+
+.settings-search-row::before {
+    content: '\f002';
+    font-family: 'Font Awesome 6 Free';
+    font-weight: 900;
+    position: absolute;
+    left: 0.85rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--clr-text-soft);
+    font-size: 0.9rem;
+    pointer-events: none;
+}
+
+#settingsSearchClear {
+    position: absolute;
+    right: 0.5rem;
+    top: 50%;
+    transform: translateY(-50%);
+    background: transparent;
+    border: 0;
+    color: var(--clr-text-soft);
+    cursor: pointer;
+    padding: 0.3rem 0.6rem;
+    border-radius: 6px;
+    display: none;
+}
+
+#settingsSearchClear:hover {
+    background: #f3f7fa;
+    color: var(--clr-text);
+}
+
+.settings-search-row.has-query #settingsSearchClear {
+    display: block;
+}
+
+#settingsSearchEmpty {
+    display: none;
+    padding: 2rem 1rem;
+    text-align: center;
+    color: var(--clr-text-soft);
+    background: #fff;
+    border: 1px dashed #d4dde3;
+    border-radius: 10px;
+}
+
+#settingsSearchEmpty.is-shown {
+    display: block;
+}
+
+/* Collapsible section header */
+.settings-section .section-toggle {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 1.2rem;
+    background: linear-gradient(135deg, var(--clr-brand-900), var(--clr-brand-700));
+    color: #fff;
+    font-family: var(--font-display);
+    font-size: 1.04rem;
+    font-weight: 700;
+    border: 0;
+    cursor: pointer;
+    text-align: left;
+}
+
+.settings-section .section-toggle:focus {
+    outline: 2px solid #fff;
+    outline-offset: -4px;
+}
+
+.settings-section .section-toggle .section-toggle-label i {
+    margin-right: 0.35rem;
+}
+
+.settings-section .section-toggle .chevron {
+    transition: transform 0.2s ease;
+}
+
+.settings-section.collapsed .section-toggle .chevron {
+    transform: rotate(-90deg);
+}
+
+.settings-section .section-body {
+    overflow: hidden;
+    transition: max-height 0.25s ease;
+    max-height: 6000px;
+}
+
+.settings-section.collapsed .section-body {
+    max-height: 0;
+}
+
+.settings-section.is-hidden,
+.setting-item.is-hidden {
+    display: none !important;
+}
+
+/* Info icon tooltip — copied from setup.css to avoid cross-stylesheet dependency */
+.info-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    font-size: 11px;
+    color: var(--clr-text-soft);
+    cursor: help;
+    position: relative;
+    margin-left: 6px;
+    vertical-align: middle;
+}
+
+.info-icon::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: #1D1D1F;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 400;
+    padding: 8px 12px;
+    border-radius: 8px;
+    white-space: pre-wrap;
+    width: max-content;
+    max-width: 260px;
+    line-height: 1.4;
+    text-align: left;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms ease;
+    z-index: 1000;
+}
+
+.info-icon:hover::after,
+.info-icon:focus::after {
+    opacity: 1;
+}
+
+/* Setting header tweaks for new layout (info icon next to title) */
+.setting-title .info-icon {
+    color: rgba(95, 130, 160, 0.85);
+}

@@ -73,21 +73,27 @@ def write_config_core(app_name, secret_key, admin_email, admin_password_hash):
     _write('config.py', content)
 
 
-def write_config_server(loan_period_days, school_year_start, school_year_end,
-                         graduating_year, reminder_stages, reminder_interval,
+def write_config_server(school_year_start, school_year_end,
+                         renewal_window_months, reminder_stages, reminder_interval,
                          reminder_send_hour, signup_code_expiration,
                          return_reminders_enabled):
     """Write checkout/school settings to config_server.py."""
     content = _read('config_server.py')
-    content = _replace_value(content, 'CHECKOUT_LOAN_PERIOD_DAYS', loan_period_days)
     content = _replace_value(content, 'SCHOOL_YEAR_START_MM_DD', school_year_start)
     content = _replace_value(content, 'SCHOOL_YEAR_END_MM_DD', school_year_end)
-    content = _replace_value(content, 'CHECKIN_GRADUATING_YEAR', graduating_year)
+    content = _replace_value(content, 'RENEWAL_WINDOW_MONTHS_BEFORE_END', renewal_window_months)
     content = _replace_value(content, 'CHECKOUT_REMINDER_STAGES', reminder_stages)
     content = _replace_value(content, 'CHECKOUT_REMINDER_INTERVAL_SECONDS', reminder_interval)
     content = _replace_value(content, 'CHECKOUT_REMINDER_SEND_HOUR', reminder_send_hour)
     content = _replace_value(content, 'SIGNUP_CODE_EXPIRATION_MINUTES', signup_code_expiration)
     content = _replace_value(content, 'CHECKOUT_RETURN_REMINDERS_ENABLED', return_reminders_enabled)
+    _write('config_server.py', content)
+
+
+def write_renewal_window(renewal_window_months):
+    """Write only the renewal acceptance window to config_server.py."""
+    content = _read('config_server.py')
+    content = _replace_value(content, 'RENEWAL_WINDOW_MONTHS_BEFORE_END', renewal_window_months)
     _write('config_server.py', content)
 
 
@@ -120,7 +126,10 @@ def write_config_integrations(email_enabled, email_host, email_port, email_addre
                                google_forms_checkout_spreadsheet_id,
                                storage_management_enabled,
                                student_checkout_form_url='',
-                               student_renewal_form_url=''):
+                               student_renewal_form_url='',
+                               google_sheets_backup_worksheet_name='data',
+                               google_forms_checkout_worksheet_name='Form Responses',
+                               google_forms_renewal_worksheet_name='Form Responses 2'):
     """Write email/sheets/storage settings to config_integrations.py.
 
     `student_*_form_url` are optional — when set, the email service shows a
@@ -141,6 +150,9 @@ def write_config_integrations(email_enabled, email_host, email_port, email_addre
     content = _replace_value(content, 'GOOGLE_SHEETS_BACKUP_MODE', google_sheets_backup_mode)
     content = _replace_value(content, 'GOOGLE_SHEETS_BACKUP_INTERVAL', google_sheets_backup_interval)
     content = _replace_value(content, 'GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', google_forms_checkout_spreadsheet_id)
+    content = _replace_value(content, 'GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', google_sheets_backup_worksheet_name)
+    content = _replace_value(content, 'GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', google_forms_checkout_worksheet_name)
+    content = _replace_value(content, 'GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME', google_forms_renewal_worksheet_name)
     content = _replace_value(content, 'STORAGE_MANAGEMENT_ENABLED', storage_management_enabled)
     content = _replace_value(content, 'STUDENT_CHECKOUT_FORM_URL', student_checkout_form_url)
     content = _replace_value(content, 'STUDENT_RENEWAL_FORM_URL', student_renewal_form_url)

@@ -7,13 +7,24 @@ __pycache__/
 *.log
 .DS_Store
 
-# Runtime state and secrets
+# Runtime state and secrets — never bake the dev laptop's data into the image.
+# All of these directories must arrive empty in a fresh container; populated
+# instances live on the deployment's host-mounted volume.
 config/
 data/
 logs/
 static/uploads/
 uploads/
 google_ServiceAccount/
+
+# Defense in depth: any CSV anywhere in the build context is dev/test data,
+# not source code. Excluding the pattern catches stragglers outside data/.
+*.csv
+
+# Runtime lock files and developer-local secrets
+.feature_settings.json.lock
+.env
+.env.local
 
 # Development/test artifacts
 .devcontainer/

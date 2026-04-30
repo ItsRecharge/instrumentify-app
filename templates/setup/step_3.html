@@ -110,7 +110,7 @@
             <i class="fas fa-upload"></i> Upload JSON
           </button>
           <span class="creds-upload-status" id="creds-upload-status">
-            {% if config.get('GOOGLE_SHEETS_CREDENTIALS_FILE') %}
+            {% if creds_present %}
               <i class="fas fa-check-circle" style="color:#34C759"></i> service_account.json
             {% else %}
               No file chosen
@@ -133,15 +133,48 @@
         <span class="field-error" id="google_sheets_backup_spreadsheet_id-error"></span>
       </div>
       <div class="field-group">
+        <label class="field-label" for="google_sheets_backup_worksheet_name">
+          Instruments Worksheet (Tab) Name
+          <span class="info-icon" data-tooltip="Name of the tab inside the Instruments spreadsheet where backups are written. Default: data">ⓘ</span>
+        </label>
+        <input type="text" id="google_sheets_backup_worksheet_name" name="google_sheets_backup_worksheet_name"
+               class="field-input"
+               value="{{ config.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', 'data') }}"
+               placeholder="data">
+        <span class="field-error" id="google_sheets_backup_worksheet_name-error"></span>
+      </div>
+      <div class="field-group">
         <label class="field-label" for="google_forms_checkout_spreadsheet_id">
-          Checkout Form Responses Spreadsheet ID
-          <span class="info-icon" data-tooltip="ID of the Google Sheet linked to your checkout Google Form. Can be the same spreadsheet as above.">ⓘ</span>
+          Checkout / Renewal Form Responses Spreadsheet ID
+          <span class="info-icon" data-tooltip="ID of the Google Sheet linked to BOTH your checkout AND renewal Google Forms. Both forms write to the same spreadsheet, on different tabs. Can be the same as the Instruments spreadsheet.">ⓘ</span>
         </label>
         <input type="text" id="google_forms_checkout_spreadsheet_id" name="google_forms_checkout_spreadsheet_id"
                class="field-input"
                value="{{ config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', '') }}"
                placeholder="Same as above or a different sheet ID">
         <span class="field-error" id="google_forms_checkout_spreadsheet_id-error"></span>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="google_forms_checkout_worksheet_name">
+          Checkout Responses Worksheet (Tab) Name
+          <span class="info-icon" data-tooltip="Name of the tab in the form-responses spreadsheet that holds CHECKOUT submissions. Default for new Google Forms: Form Responses 1">ⓘ</span>
+        </label>
+        <input type="text" id="google_forms_checkout_worksheet_name" name="google_forms_checkout_worksheet_name"
+               class="field-input"
+               value="{{ config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', 'Form Responses 1') }}"
+               placeholder="Form Responses 1">
+        <span class="field-error" id="google_forms_checkout_worksheet_name-error"></span>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="google_forms_renewal_worksheet_name">
+          Renewal Responses Worksheet (Tab) Name
+          <span class="info-icon" data-tooltip="Name of the tab in the form-responses spreadsheet that holds RENEWAL submissions. Default for the second form on the same spreadsheet: Form Responses 2">ⓘ</span>
+        </label>
+        <input type="text" id="google_forms_renewal_worksheet_name" name="google_forms_renewal_worksheet_name"
+               class="field-input"
+               value="{{ config.get('GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME', 'Form Responses 2') }}"
+               placeholder="Form Responses 2">
+        <span class="field-error" id="google_forms_renewal_worksheet_name-error"></span>
       </div>
       <div class="field-group">
         <label class="field-label" for="google_sheets_backup_mode">
@@ -183,6 +216,37 @@
         <input type="url" id="student_renewal_form_url" name="student_renewal_form_url" class="field-input"
                value="{{ config.get('STUDENT_RENEWAL_FORM_URL', '') }}" placeholder="https://forms.gle/...">
         <span class="field-error" id="student_renewal_form_url-error"></span>
+      </div>
+    </div>
+
+    <div class="field-divider"></div>
+
+    <!-- ── RENEWAL POLICY ─────────────────────────────────────────────────── -->
+    <div style="margin-top:8px">
+      <h3 style="margin:0 0 8px 0;font-size:16px;font-weight:600;">Renewal Policy</h3>
+      <p class="step-subtitle" style="margin:0 0 16px 0;">
+        Control when renewal requests are accepted and whether qualifying ones are
+        approved automatically.
+      </p>
+      <div class="toggle-row">
+        <div>
+          <div class="toggle-label">Auto-Approve Renewals</div>
+          <div class="toggle-sublabel">Auto-approve verified, non-graduating students. Seniors and unverifiable requests are always rejected.</div>
+        </div>
+        <label class="toggle-switch">
+          <input type="checkbox" name="auto_renew_enabled"
+                 {% if feature_settings.get('auto_renew_enabled') %}checked{% endif %}>
+          <span class="toggle-track"></span>
+        </label>
+      </div>
+      <div class="field-group" style="margin-top:12px">
+        <label class="field-label" for="renewal_window_months">
+          Renewal Submission Window (months before due date)
+          <span class="info-icon" data-tooltip="Renewal requests submitted earlier than this many months before the instrument's due date are auto-rejected. Late submissions (after the due date) are also rejected. Default: 2.">ⓘ</span>
+        </label>
+        <input type="number" id="renewal_window_months" name="renewal_window_months" class="field-input"
+               value="{{ config.get('RENEWAL_WINDOW_MONTHS_BEFORE_END', 2) }}" min="1" max="12">
+        <span class="field-error" id="renewal_window_months-error"></span>
       </div>
     </div>
 

@@ -7,9 +7,19 @@
 
 <form method="POST" action="{{ url_for('instruments.edit_instrument', uuid_code=instrument.uuid) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+
+    <div class="form-group">
+        <label for="uuid">UUID / Barcode</label>
+        <input type="text" class="form-control{% if uuid_error %} is-invalid{% endif %}" id="uuid" name="uuid" value="{{ form_data.uuid if form_data else instrument.uuid }}" required maxlength="100">
+        {% if uuid_error %}
+            <div class="invalid-feedback" style="display:block;color:#dc3545;">{{ uuid_error }}</div>
+        {% endif %}
+        <small class="form-text text-muted">Changing the UUID also rewrites all checkout history and reminder records for this instrument.</small>
+    </div>
+
     <div class="form-group">
         <label for="brand">Brand</label>
-        <input type="text" class="form-control" id="brand" name="brand" value="{{ instrument.brand }}" required maxlength="100">
+        <input type="text" class="form-control" id="brand" name="brand" value="{{ form_data.brand if form_data else instrument.brand }}" required maxlength="100">
         <small class="form-text text-muted">Maximum 100 characters</small>
     </div>
 

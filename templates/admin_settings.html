@@ -26,729 +26,915 @@
 
     <form method="POST" action="/admin/settings" id="settingsForm">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-        
-        <!-- Security Settings Section -->
-        <div class="settings-section">
-            <div class="section-header">
-                <i class="fas fa-shield-alt"></i> Security Settings
+
+        <div class="settings-page-layout">
+            <div class="settings-main">
+                <div class="settings-search-row" id="settingsSearchRow">
+                    <input type="search" id="settingsSearch" placeholder="Search settings…" autocomplete="off">
+                    <button type="button" id="settingsSearchClear" aria-label="Clear search"><i class="fas fa-times"></i></button>
+                </div>
+                <div id="settingsSearchEmpty">No matching settings.</div>
+
+                <!-- Security Settings Section -->
+                <div class="settings-section" id="section-security" data-section-name="Security">
+                    <button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-security-body">
+                        <span class="section-toggle-label"><i class="fas fa-shield-alt"></i> Security Settings</span>
+                        <i class="fas fa-chevron-down chevron"></i>
+                    </button>
+                    <div class="section-body" id="section-security-body">
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-user-check"></i> Sign-in Enabled
+                                    <span class="info-icon" data-tooltip="Disable to block all logins (maintenance mode).">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="signInEnabled"
+                                               name="SIGN_IN_ATTEMPTS_ENABLED"
+                                               {% if current_settings.SIGN_IN_ATTEMPTS_ENABLED %}checked{% endif %}>
+                                        <label class="custom-control-label" for="signInEnabled">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-clock"></i> Rate Limiting
+                                    <span class="info-icon" data-tooltip="Prevents brute force login attacks by limiting login attempts to 5 per 5 minutes. Recommended.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="rateLimiting"
+                                               name="SECURITY_RATE_LIMITING_ENABLED"
+                                               {% if current_settings.SECURITY_RATE_LIMITING_ENABLED %}checked{% endif %}>
+                                        <label class="custom-control-label" for="rateLimiting">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="rateLimitConfig" class="setting-fields" style="display: {% if current_settings.SECURITY_RATE_LIMITING_ENABLED %}block{% else %}none{% endif %};">
+                                <div class="form-group mb-2">
+                                    <label class="mb-1" for="rateLimitAttempts">Max Attempts</label>
+                                    <input type="number" min="1" step="1" class="form-control" id="rateLimitAttempts" name="SECURITY_RATE_LIMIT_ATTEMPTS" value="{{ current_settings.SECURITY_RATE_LIMIT_ATTEMPTS }}">
+                                </div>
+                                <div class="form-group mb-0">
+                                    <label class="mb-1" for="rateLimitWindow">Window (seconds)</label>
+                                    <input type="number" min="30" step="30" class="form-control" id="rateLimitWindow" name="SECURITY_RATE_LIMIT_WINDOW" value="{{ current_settings.SECURITY_RATE_LIMIT_WINDOW }}">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-key"></i> Strong Password Requirements
+                                    <span class="info-icon" data-tooltip="Enforces 8+ character passwords with uppercase, lowercase, and numbers. When disabled, only 6 character minimum is required. Recommended.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="strongPasswords"
+                                               name="SECURITY_STRONG_PASSWORDS"
+                                               {% if current_settings.SECURITY_STRONG_PASSWORDS %}checked{% endif %}>
+                                        <label class="custom-control-label" for="strongPasswords">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-file-csv"></i> CSV Injection Protection
+                                    <span class="info-icon" data-tooltip="Escapes special characters (=, +, -, @) in CSV exports to prevent formula injection attacks. Recommended.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="csvEscaping"
+                                               name="SECURITY_CSV_ESCAPING"
+                                               {% if current_settings.SECURITY_CSV_ESCAPING %}checked{% endif %}>
+                                        <label class="custom-control-label" for="csvEscaping">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-check-circle"></i> Input Validation
+                                    <span class="info-icon" data-tooltip="Validates UUIDs (1-50 chars, configurable), names (letters/spaces only), and limits notes to 500 characters. Recommended.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="inputValidation"
+                                               name="SECURITY_INPUT_VALIDATION"
+                                               {% if current_settings.SECURITY_INPUT_VALIDATION %}checked{% endif %}>
+                                        <label class="custom-control-label" for="inputValidation">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-upload"></i> File Upload Security
+                                    <span class="info-icon" data-tooltip="Validates actual file types using MIME type checking, not just file extensions. Limits uploads to 50 MB. Recommended.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="fileValidation"
+                                               name="SECURITY_VALIDATE_FILE_TYPES"
+                                               {% if current_settings.SECURITY_VALIDATE_FILE_TYPES %}checked{% endif %}>
+                                        <label class="custom-control-label" for="fileValidation">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="form-group mt-2 mb-0">
+                                <label for="maxUpload">Max Upload (MB)</label>
+                                <input type="number" min="1" step="1" class="form-control" id="maxUpload" name="SECURITY_MAX_UPLOAD_SIZE_MB" value="{{ current_settings.SECURITY_MAX_UPLOAD_SIZE_MB }}">
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-lock"></i> Secure Session Cookies
+                                    <span class="info-icon" data-tooltip="Protects session cookies with HttpOnly, Secure (HTTPS), and SameSite flags. Disable the Secure flag if not using HTTPS. Recommended.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="secureSessions"
+                                               name="SECURITY_SECURE_SESSIONS"
+                                               {% if current_settings.SECURITY_SECURE_SESSIONS %}checked{% endif %}>
+                                        <label class="custom-control-label" for="secureSessions">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="sessionConfig" class="setting-fields" style="display: {% if current_settings.SECURITY_SECURE_SESSIONS %}block{% else %}none{% endif %};">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="cookieSecure" name="SECURITY_SESSION_COOKIE_SECURE" {% if current_settings.SECURITY_SESSION_COOKIE_SECURE %}checked{% endif %}>
+                                    <label class="form-check-label" for="cookieSecure">Secure (HTTPS only)</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="cookieHttpOnly" name="SECURITY_SESSION_COOKIE_HTTPONLY" {% if current_settings.SECURITY_SESSION_COOKIE_HTTPONLY %}checked{% endif %}>
+                                    <label class="form-check-label" for="cookieHttpOnly">HttpOnly</label>
+                                </div>
+                                <div class="form-group mt-2 mb-0">
+                                    <label for="cookieSameSite">SameSite</label>
+                                    <select class="form-control" id="cookieSameSite" name="SECURITY_SESSION_COOKIE_SAMESITE">
+                                        {% for option in ['Lax','Strict','None'] %}
+                                            <option value="{{ option }}" {% if current_settings.SECURITY_SESSION_COOKIE_SAMESITE == option %}selected{% endif %}>{{ option }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-at"></i> Email Normalization
+                                    <span class="info-icon" data-tooltip="Converts all emails to lowercase to prevent duplicate accounts with different cases. (User@Example.COM = user@example.com) Recommended.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="emailNormalization"
+                                               name="SECURITY_NORMALIZE_EMAILS"
+                                               {% if current_settings.SECURITY_NORMALIZE_EMAILS %}checked{% endif %}>
+                                        <label class="custom-control-label" for="emailNormalization">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-list"></i> Dropdown Deduplication
+                                    <span class="info-icon" data-tooltip="Case-insensitive deduplication of dropdown values. (Violin and violin appear as one entry) Recommended.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="dropdownDedup"
+                                               name="SECURITY_DEDUPLICATE_DROPDOWNS"
+                                               {% if current_settings.SECURITY_DEDUPLICATE_DROPDOWNS %}checked{% endif %}>
+                                        <label class="custom-control-label" for="dropdownDedup">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Integration Settings Section -->
+                <div class="settings-section" id="section-integrations" data-section-name="Integrations">
+                    <button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-integrations-body">
+                        <span class="section-toggle-label"><i class="fas fa-plug"></i> Integration Settings</span>
+                        <i class="fas fa-chevron-down chevron"></i>
+                    </button>
+                    <div class="section-body" id="section-integrations-body">
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fab fa-google"></i> Google Sheets Integration
+                                    <span class="info-icon" data-tooltip="Enable automatic backup and restore with Google Sheets. Requires service account configuration.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="googleSheets"
+                                               name="GOOGLE_SHEETS_ENABLED"
+                                               {% if current_settings.GOOGLE_SHEETS_ENABLED %}checked{% endif %}>
+                                        <label class="custom-control-label" for="googleSheets">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="googleSheetsConfig" class="setting-fields" style="display: {% if current_settings.GOOGLE_SHEETS_ENABLED %}block{% else %}none{% endif %};">
+                                <div class="form-group">
+                                    <label for="gsCreds">Credentials File</label>
+                                    <input type="text" class="form-control" id="gsCreds" name="GOOGLE_SHEETS_CREDENTIALS_FILE" value="{{ current_settings.GOOGLE_SHEETS_CREDENTIALS_FILE }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="gsBackupId">Backup Spreadsheet ID</label>
+                                    <input type="text" class="form-control" id="gsBackupId" name="GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID" value="{{ current_settings.GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="gsBackupSheet">Backup Worksheet Name</label>
+                                    <input type="text" class="form-control" id="gsBackupSheet" name="GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME" value="{{ current_settings.GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="gsFormsId">Forms Spreadsheet ID</label>
+                                    <input type="text" class="form-control" id="gsFormsId" name="GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID" value="{{ current_settings.GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="gsFormsSheet">Checkout Form Worksheet Name</label>
+                                    <input type="text" class="form-control" id="gsFormsSheet" name="GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME" value="{{ current_settings.GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="gsRenewalSheet">
+                                        Renewal Form Worksheet Name
+                                        <span class="info-icon" data-tooltip="Google Sheets worksheet name for renewal request responses. Default: Form Responses 2.">ⓘ</span>
+                                    </label>
+                                    <input type="text" class="form-control" id="gsRenewalSheet" name="GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME" value="{{ current_settings.GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME or 'Form Responses 2' }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="studentCheckoutFormUrl">
+                                        Student Checkout Form URL
+                                        <span class="info-icon" data-tooltip="Shown as a button in checkout denial emails. Leave blank to omit.">ⓘ</span>
+                                    </label>
+                                    <input type="url" class="form-control" id="studentCheckoutFormUrl" name="STUDENT_CHECKOUT_FORM_URL" value="{{ current_settings.STUDENT_CHECKOUT_FORM_URL or '' }}" placeholder="https://forms.gle/...">
+                                </div>
+                                <div class="form-group">
+                                    <label for="studentRenewalFormUrl">
+                                        Student Renewal Form URL
+                                        <span class="info-icon" data-tooltip="Shown as a button in denial / rejection emails. Leave blank to omit.">ⓘ</span>
+                                    </label>
+                                    <input type="url" class="form-control" id="studentRenewalFormUrl" name="STUDENT_RENEWAL_FORM_URL" value="{{ current_settings.STUDENT_RENEWAL_FORM_URL or '' }}" placeholder="https://forms.gle/...">
+                                </div>
+                                <div class="form-group">
+                                    <label for="gsMode">Backup Mode</label>
+                                    <select class="form-control" id="gsMode" name="GOOGLE_SHEETS_BACKUP_MODE">
+                                        {% for mode in ['on_edit','timer','manual'] %}
+                                            <option value="{{ mode }}" {% if current_settings.GOOGLE_SHEETS_BACKUP_MODE == mode %}selected{% endif %}>{{ mode }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="form-group" id="gsIntervalGroup" style="display: {% if current_settings.GOOGLE_SHEETS_BACKUP_MODE == 'timer' %}block{% else %}none{% endif %};">
+                                    <label for="gsInterval">Timer Interval (seconds)</label>
+                                    <input type="number" min="60" step="30" class="form-control" id="gsInterval" name="GOOGLE_SHEETS_BACKUP_INTERVAL" value="{{ current_settings.GOOGLE_SHEETS_BACKUP_INTERVAL }}">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-envelope"></i> Email Notifications
+                                    <span class="info-icon" data-tooltip="Send email notifications for checkout requests. Requires SMTP configuration.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="emailNotifications"
+                                               name="EMAIL_ENABLED"
+                                               {% if current_settings.EMAIL_ENABLED %}checked{% endif %}>
+                                        <label class="custom-control-label" for="emailNotifications">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="emailConfig" class="setting-fields inline-grid" style="display: {% if current_settings.EMAIL_ENABLED %}grid{% else %}none{% endif %};">
+                                <div class="form-group">
+                                    <label for="emailHost">SMTP Host</label>
+                                    <input type="text" class="form-control" id="emailHost" name="EMAIL_HOST" value="{{ current_settings.EMAIL_HOST }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="emailPort">SMTP Port</label>
+                                    <input type="number" min="1" class="form-control" id="emailPort" name="EMAIL_PORT" value="{{ current_settings.EMAIL_PORT }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="emailAddress">From Address</label>
+                                    <input type="text" class="form-control" id="emailAddress" name="EMAIL_ADDRESS" value="{{ current_settings.EMAIL_ADDRESS }}">
+                                </div>
+                                <div class="form-group mb-0">
+                                    <label for="emailPassword">App Password</label>
+                                    <input type="password" class="form-control" id="emailPassword" name="EMAIL_PASSWORD" value="" placeholder="Leave blank to keep current password">
+                                </div>
+                            </div>
+
+                            <div id="emailTestSection" style="display: {% if current_settings.EMAIL_ENABLED %}block{% else %}none{% endif %}; margin-top: 1.5rem; border-top: 1px solid #e9ecef; padding-top: 1.25rem;">
+                                <h6 style="font-weight:600; margin-bottom:0.5rem;">
+                                    <i class="fas fa-paper-plane"></i> Send Test Email
+                                    <span class="info-icon" data-tooltip="Send a sample email of any type to verify your SMTP configuration. Save your settings above before testing.">ⓘ</span>
+                                </h6>
+                                <div class="form-row align-items-end">
+                                    <div class="form-group col-md-5 mb-2">
+                                        <label for="testEmailRecipient">Recipient Address</label>
+                                        <input type="email" class="form-control" id="testEmailRecipient" placeholder="you@example.com">
+                                    </div>
+                                    <div class="form-group col-md-4 mb-2">
+                                        <label for="testEmailType">Email Type</label>
+                                        <select class="form-control" id="testEmailType">
+                                            <option value="admin_notification">Admin — New Checkout Request</option>
+                                            <option value="admin_daily_summary">Admin — Daily Summary</option>
+                                            <option value="checkout_approved">Student — Checkout Approved</option>
+                                            <option value="checkout_denied">Student — Checkout Denied</option>
+                                            <option value="return_reminder">Student — Return Reminder (upcoming)</option>
+                                            <option value="return_reminder_overdue">Student — Return Reminder (overdue)</option>
+                                            <option value="return_confirmation">Student — Return Confirmation</option>
+                                            <option value="renewal_notification">Student — Checkout Renewed</option>
+                                            <option value="renewal_rejection">Student — Renewal Rejected</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group col-md-3 mb-2">
+                                        <button type="button" class="btn btn-outline-primary btn-block" id="sendTestEmailBtn" onclick="sendTestEmail()">
+                                            <i class="fas fa-paper-plane"></i> Send Test
+                                        </button>
+                                    </div>
+                                </div>
+                                <div id="testEmailResult" style="display:none;" class="mt-2"></div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-calendar-alt"></i> School Year Window
+                                    <span class="info-icon" data-tooltip="Used to compute due dates for School Year, Summer, and Both checkout terms. Enter dates as MM-DD (year is ignored).">ⓘ</span>
+                                </h5>
+                            </div>
+                            <div class="form-row mt-2">
+                                <div class="form-group col-md-6">
+                                    <label for="schoolYearStart">School Year Start (MM-DD)</label>
+                                    <input type="text" class="form-control" id="schoolYearStart" name="SCHOOL_YEAR_START_MM_DD" value="{{ current_settings.SCHOOL_YEAR_START_MM_DD }}" placeholder="08-15">
+                                </div>
+                                <div class="form-group col-md-6">
+                                    <label for="schoolYearEnd">School Year End (MM-DD)</label>
+                                    <input type="text" class="form-control" id="schoolYearEnd" name="SCHOOL_YEAR_END_MM_DD" value="{{ current_settings.SCHOOL_YEAR_END_MM_DD }}" placeholder="06-15">
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group col-md-6">
+                                    <label for="reminderStages">
+                                        Reminder Stages (days)
+                                        <span class="info-icon" data-tooltip="Comma-separated offsets: positive = before due, 0 = due today, negative = overdue.">ⓘ</span>
+                                    </label>
+                                    <input type="text" class="form-control" id="reminderStages" name="CHECKOUT_REMINDER_STAGES" value="{{ current_settings.CHECKOUT_REMINDER_STAGES }}" placeholder="7,2,0,-3,-7">
+                                </div>
+                                <div class="form-group col-md-6">
+                                    <label>
+                                        Check-In Focus Graduation Year
+                                        <span class="info-icon" data-tooltip="Auto-derived from today's date and the school year boundaries above. Advances when the school year rolls over.">ⓘ</span>
+                                    </label>
+                                    <input type="text" class="form-control" value="{{ current_graduating_year }}" disabled>
+                                </div>
+                            </div>
+                            <div class="form-group mb-0">
+                                <label for="cohortOverrides">
+                                    Cohort School Year Overrides (JSON)
+                                    <span class="info-icon" data-tooltip='Optional JSON map keyed by graduation year to override school year start / end dates. Example: {"2027": {"start_mm_dd": "08-15", "end_mm_dd": "06-01"}}'>ⓘ</span>
+                                </label>
+                                <textarea class="form-control" id="cohortOverrides" name="SCHOOL_YEAR_COHORT_OVERRIDES" rows="4" placeholder='{"2027": {"start_mm_dd": "08-15", "end_mm_dd": "06-01"}}'>{{ current_settings.SCHOOL_YEAR_COHORT_OVERRIDES }}</textarea>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-database"></i> Storage Management
+                                    <span class="info-icon" data-tooltip="Balance local vs cloud images; set compression and thresholds.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="storageEnabled"
+                                               name="STORAGE_MANAGEMENT_ENABLED"
+                                               {% if current_settings.STORAGE_MANAGEMENT_ENABLED %}checked{% endif %}>
+                                        <label class="custom-control-label" for="storageEnabled">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="storageConfig" class="setting-fields inline-grid" style="display: {% if current_settings.STORAGE_MANAGEMENT_ENABLED %}grid{% else %}none{% endif %};">
+                                <div class="form-group">
+                                    <label for="cloudPriority">Cloud Priority %</label>
+                                    <input type="number" min="0" max="100" class="form-control" id="cloudPriority" name="CLOUD_STORAGE_PRIORITY_PERCENT" value="{{ current_settings.CLOUD_STORAGE_PRIORITY_PERCENT }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="localQuality">Local Quality</label>
+                                    <input type="number" min="1" max="100" class="form-control" id="localQuality" name="LOCAL_COMPRESSION_QUALITY" value="{{ current_settings.LOCAL_COMPRESSION_QUALITY }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="maxWidth">Max Width</label>
+                                    <input type="number" min="200" class="form-control" id="maxWidth" name="LOCAL_COMPRESSION_MAX_WIDTH" value="{{ current_settings.LOCAL_COMPRESSION_MAX_WIDTH }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="maxHeight">Max Height</label>
+                                    <input type="number" min="200" class="form-control" id="maxHeight" name="LOCAL_COMPRESSION_MAX_HEIGHT" value="{{ current_settings.LOCAL_COMPRESSION_MAX_HEIGHT }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="driveWarn">Drive Warn %</label>
+                                    <input type="number" min="10" max="100" class="form-control" id="driveWarn" name="GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT" value="{{ current_settings.GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="localWarn">Local Warn (GB)</label>
+                                    <input type="number" min="1" class="form-control" id="localWarn" name="LOCAL_STORAGE_WARNING_THRESHOLD_GB" value="{{ current_settings.LOCAL_STORAGE_WARNING_THRESHOLD_GB }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="cleanupThreshold">Cleanup Start %</label>
+                                    <input type="number" min="10" max="100" class="form-control" id="cleanupThreshold" name="AUTO_CLEANUP_THRESHOLD_PERCENT" value="{{ current_settings.AUTO_CLEANUP_THRESHOLD_PERCENT }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="retainDays">Min Retention (days)</label>
+                                    <input type="number" min="1" class="form-control" id="retainDays" name="MIN_IMAGE_RETENTION_DAYS" value="{{ current_settings.MIN_IMAGE_RETENTION_DAYS }}">
+                                </div>
+                                <div class="form-check" style="align-self: center;">
+                                    <input class="form-check-input" type="checkbox" id="autoCleanup" name="AUTO_CLEANUP_ENABLED" {% if current_settings.AUTO_CLEANUP_ENABLED %}checked{% endif %}>
+                                    <label class="form-check-label" for="autoCleanup">Auto cleanup</label>
+                                </div>
+                                <div class="form-check" style="align-self: center;">
+                                    <input class="form-check-input" type="checkbox" id="autoRebalance" name="AUTO_REBALANCE_ENABLED" {% if current_settings.AUTO_REBALANCE_ENABLED %}checked{% endif %}>
+                                    <label class="form-check-label" for="autoRebalance">Auto rebalance</label>
+                                </div>
+                                <div class="form-group mb-0">
+                                    <label for="rebalanceHours">Rebalance Interval (hours)</label>
+                                    <input type="number" min="1" class="form-control" id="rebalanceHours" name="REBALANCE_CHECK_INTERVAL_HOURS" value="{{ current_settings.REBALANCE_CHECK_INTERVAL_HOURS }}">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Feature Settings Section -->
+                <div class="settings-section" id="section-features" data-section-name="Features">
+                    <button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-features-body">
+                        <span class="section-toggle-label"><i class="fas fa-magic"></i> Feature Settings</span>
+                        <i class="fas fa-chevron-down chevron"></i>
+                    </button>
+                    <div class="section-body" id="section-features-body">
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-clipboard-list"></i> Audit Logging
+                                    <span class="info-icon" data-tooltip="Track all admin actions (delete, edit, approve, deny) in a separate audit log file. Recommended.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="auditLogging"
+                                               name="audit_logging_enabled"
+                                               {% if feature_settings.audit_logging_enabled %}checked{% endif %}>
+                                        <label class="custom-control-label" for="auditLogging">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-shield-virus"></i> Enhanced CSV Formula Protection
+                                    <span class="info-icon" data-tooltip="Additional CSV injection protection that prepends a single quote to values starting with =, +, -, @, etc. Works alongside basic CSV escaping. Recommended.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="csvFormulaEscaping"
+                                               name="csv_formula_escaping_enabled"
+                                               {% if feature_settings.csv_formula_escaping_enabled %}checked{% endif %}>
+                                        <label class="custom-control-label" for="csvFormulaEscaping">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-download"></i> Export Functionality
+                                    <span class="info-icon" data-tooltip="Allow administrators to export instruments, users, and checkout history as CSV files. Accessible via Settings page.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="exportFunctionality"
+                                               name="export_functionality_enabled"
+                                               {% if feature_settings.export_functionality_enabled %}checked{% endif %}>
+                                        <label class="custom-control-label" for="exportFunctionality">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-chart-line"></i> Activity Metrics
+                                    <span class="info-icon" data-tooltip="Display checkout count and last checkout date on instrument cards. Helps track popular instruments and usage patterns.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="activityMetrics"
+                                               name="activity_metrics_enabled"
+                                               {% if feature_settings.activity_metrics_enabled %}checked{% endif %}>
+                                        <label class="custom-control-label" for="activityMetrics">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-exclamation-triangle"></i> Confirmation Dialogs
+                                    <span class="info-icon" data-tooltip="Show 'Are you sure?' confirmation dialogs before delete and other critical actions. Prevents accidental deletions.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="confirmationDialogs"
+                                               name="confirmation_dialogs_enabled"
+                                               {% if feature_settings.confirmation_dialogs_enabled %}checked{% endif %}>
+                                        <label class="custom-control-label" for="confirmationDialogs">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-redo"></i> Auto-Approve Renewals
+                                    <span class="info-icon" data-tooltip="Automatically approve renewal requests from verified non-graduating students. Seniors and unverifiable requests are always auto-rejected.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="autoRenewEnabled"
+                                               name="auto_renew_enabled"
+                                               {% if feature_settings.auto_renew_enabled %}checked{% endif %}>
+                                        <label class="custom-control-label" for="autoRenewEnabled">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="form-group mt-3 mb-0">
+                                <label for="renewalWindowMonths">
+                                    Renewal Submission Window (months before due date)
+                                    <span class="info-icon" data-tooltip="Renewal requests submitted earlier than this many months before the due date are auto-rejected. Late submissions (after the due date) are also auto-rejected.">ⓘ</span>
+                                </label>
+                                <input type="number" class="form-control" id="renewalWindowMonths"
+                                       name="RENEWAL_WINDOW_MONTHS_BEFORE_END"
+                                       value="{{ current_settings.RENEWAL_WINDOW_MONTHS_BEFORE_END or 2 }}" min="1" max="12">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Public Pages & Branding Section -->
+                <div class="settings-section" id="section-public" data-section-name="Public Pages">
+                    <button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-public-body">
+                        <span class="section-toggle-label"><i class="fas fa-globe"></i> Public Pages &amp; Branding</span>
+                        <i class="fas fa-chevron-down chevron"></i>
+                    </button>
+                    <div class="section-body" id="section-public-body">
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-home"></i> Landing Page
+                                    <span class="info-icon" data-tooltip="When disabled, visiting the root URL redirects directly to the login page.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="landingPageEnabled"
+                                               name="LANDING_PAGE_ENABLED"
+                                               {% if current_settings.LANDING_PAGE_ENABLED %}checked{% endif %}>
+                                        <label class="custom-control-label" for="landingPageEnabled">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-list"></i> Public Catalog Page
+                                    <span class="info-icon" data-tooltip="Show /catalog with the public-facing instrument list.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="publicCatalogEnabled"
+                                               name="PUBLIC_CATALOG_ENABLED"
+                                               {% if current_settings.PUBLIC_CATALOG_ENABLED %}checked{% endif %}>
+                                        <label class="custom-control-label" for="publicCatalogEnabled">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-star"></i> Features Page
+                                    <span class="info-icon" data-tooltip="Show /features.">ⓘ</span>
+                                </h5>
+                                <div class="setting-toggle">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="featuresPageEnabled"
+                                               name="FEATURES_PAGE_ENABLED"
+                                               {% if current_settings.FEATURES_PAGE_ENABLED %}checked{% endif %}>
+                                        <label class="custom-control-label" for="featuresPageEnabled">
+                                            <span class="toggle-on">Enabled</span>
+                                            <span class="toggle-off">Disabled</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="form-group">
+                                <label for="appName">
+                                    Navbar Brand (App Name)
+                                    <span class="info-icon" data-tooltip="The application name shown in the admin sidebar, browser tab, and emails. Replaces the default value across all pages.">ⓘ</span>
+                                </label>
+                                <input type="text" class="form-control" id="appName" name="APP_NAME"
+                                       value="{{ current_settings.APP_NAME or '' }}" maxlength="100" placeholder="e.g. Bansal Music Dept">
+                            </div>
+                            <div class="form-group">
+                                <label for="landingPageTitle">
+                                    Landing Page Title
+                                    <span class="info-icon" data-tooltip="Main heading shown on the public home page hero.">ⓘ</span>
+                                </label>
+                                <input type="text" class="form-control" id="landingPageTitle" name="LANDING_PAGE_TITLE"
+                                       value="{{ current_settings.LANDING_PAGE_TITLE or '' }}" maxlength="100">
+                            </div>
+                            <div class="form-group">
+                                <label for="landingPageSubtitle">
+                                    Landing Page Subtitle
+                                    <span class="info-icon" data-tooltip="Secondary text under the hero title.">ⓘ</span>
+                                </label>
+                                <input type="text" class="form-control" id="landingPageSubtitle" name="LANDING_PAGE_SUBTITLE"
+                                       value="{{ current_settings.LANDING_PAGE_SUBTITLE or '' }}" maxlength="200">
+                            </div>
+                            <div class="form-group">
+                                <label for="landingPageFooter">
+                                    Landing Page Footer Text
+                                    <span class="info-icon" data-tooltip="Footer line at the bottom of the public landing page.">ⓘ</span>
+                                </label>
+                                <input type="text" class="form-control" id="landingPageFooter" name="LANDING_PAGE_FOOTER_TEXT"
+                                       value="{{ current_settings.LANDING_PAGE_FOOTER_TEXT or '' }}" maxlength="200">
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group col-md-6">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="landingShowStats"
+                                               name="LANDING_PAGE_SHOW_STATS"
+                                               {% if current_settings.LANDING_PAGE_SHOW_STATS %}checked{% endif %}>
+                                        <label class="custom-control-label" for="landingShowStats">Show stats band</label>
+                                    </div>
+                                </div>
+                                <div class="form-group col-md-6">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="landingShowFeatures"
+                                               name="LANDING_PAGE_SHOW_FEATURES"
+                                               {% if current_settings.LANDING_PAGE_SHOW_FEATURES %}checked{% endif %}>
+                                        <label class="custom-control-label" for="landingShowFeatures">Show feature cards</label>
+                                    </div>
+                                </div>
+                                <div class="form-group col-md-6">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="landingShowHeroIcon"
+                                               name="LANDING_PAGE_SHOW_HERO_ICON"
+                                               {% if current_settings.LANDING_PAGE_SHOW_HERO_ICON %}checked{% endif %}>
+                                        <label class="custom-control-label" for="landingShowHeroIcon">Show music icon next to landing title</label>
+                                    </div>
+                                </div>
+                                <div class="form-group col-md-6">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="landingShowNavbarIcon"
+                                               name="LANDING_PAGE_SHOW_NAVBAR_ICON"
+                                               {% if current_settings.LANDING_PAGE_SHOW_NAVBAR_ICON %}checked{% endif %}>
+                                        <label class="custom-control-label" for="landingShowNavbarIcon">Show music icon in navbar (top-right)</label>
+                                    </div>
+                                </div>
+                                <div class="form-group col-md-6">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="landingShowCheckoutBtn"
+                                               name="LANDING_PAGE_SHOW_CHECKOUT_BUTTON"
+                                               {% if current_settings.LANDING_PAGE_SHOW_CHECKOUT_BUTTON %}checked{% endif %}
+                                               {% if not current_settings.STUDENT_CHECKOUT_FORM_URL %}disabled{% endif %}>
+                                        <label class="custom-control-label" for="landingShowCheckoutBtn">
+                                            Show Checkout button on landing
+                                            {% if not current_settings.STUDENT_CHECKOUT_FORM_URL %}
+                                            <span class="info-icon" data-tooltip="Set Checkout Request Form URL in Integrations to enable this toggle.">ⓘ</span>
+                                            {% endif %}
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="form-group col-md-6">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="landingShowRenewalBtn"
+                                               name="LANDING_PAGE_SHOW_RENEWAL_BUTTON"
+                                               {% if current_settings.LANDING_PAGE_SHOW_RENEWAL_BUTTON %}checked{% endif %}
+                                               {% if not current_settings.STUDENT_RENEWAL_FORM_URL %}disabled{% endif %}>
+                                        <label class="custom-control-label" for="landingShowRenewalBtn">
+                                            Show Renewal button on landing
+                                            {% if not current_settings.STUDENT_RENEWAL_FORM_URL %}
+                                            <span class="info-icon" data-tooltip="Set Renewal Request Form URL in Integrations to enable this toggle.">ⓘ</span>
+                                            {% endif %}
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <div class="setting-header">
+                                <h5 class="setting-title">
+                                    <i class="fas fa-image"></i> Branding
+                                    <span class="info-icon" data-tooltip="Logo and favicon options. Files must be uploaded to the static/ folder first.">ⓘ</span>
+                                </h5>
+                            </div>
+                            <div class="form-row mt-2">
+                                <div class="form-group col-md-6">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="navbarUseLogo"
+                                               name="NAVBAR_USE_LOGO"
+                                               {% if current_settings.NAVBAR_USE_LOGO %}checked{% endif %}>
+                                        <label class="custom-control-label" for="navbarUseLogo">
+                                            Use logo image in navbar
+                                            <span class="info-icon" data-tooltip="When off, the app name is shown beside a music icon.">ⓘ</span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="form-group col-md-6">
+                                    <label for="navbarLogoHeight">Navbar Logo Height (px)</label>
+                                    <input type="number" class="form-control" id="navbarLogoHeight" name="NAVBAR_LOGO_HEIGHT"
+                                           value="{{ current_settings.NAVBAR_LOGO_HEIGHT or 40 }}" min="10" max="200">
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="navbarLogoPath">
+                                    Navbar Logo Path
+                                    <span class="info-icon" data-tooltip="Path relative to the static/ folder. Example: logo.png — upload your file to static/ first.">ⓘ</span>
+                                </label>
+                                <input type="text" class="form-control" id="navbarLogoPath" name="NAVBAR_LOGO_PATH"
+                                       value="{{ current_settings.NAVBAR_LOGO_PATH or '' }}" placeholder="logo.png" maxlength="200">
+                            </div>
+                            <div class="form-group">
+                                <label for="faviconPath">
+                                    Favicon Path
+                                    <span class="info-icon" data-tooltip="Path relative to the static/ folder. Example: favicon.ico.">ⓘ</span>
+                                </label>
+                                <input type="text" class="form-control" id="faviconPath" name="FAVICON_PATH"
+                                       value="{{ current_settings.FAVICON_PATH or 'favicon.ico' }}" placeholder="favicon.ico" maxlength="200">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {% if feature_settings.export_functionality_enabled %}
+                <!-- Export Actions -->
+                <div class="settings-section" id="section-export" data-section-name="Quick Export">
+                    <button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-export-body">
+                        <span class="section-toggle-label"><i class="fas fa-file-export"></i> Quick Export</span>
+                        <i class="fas fa-chevron-down chevron"></i>
+                    </button>
+                    <div class="section-body" id="section-export-body">
+                        <div class="setting-item">
+                            <div class="row">
+                                <div class="col-md-4 mb-3">
+                                    <a href="{{ url_for('admin.export_instruments') }}" class="btn btn-outline-success btn-block btn-lg">
+                                        <i class="fas fa-download"></i> Export Instruments
+                                    </a>
+                                </div>
+                                <div class="col-md-4 mb-3">
+                                    <a href="{{ url_for('admin.export_users') }}" class="btn btn-outline-success btn-block btn-lg">
+                                        <i class="fas fa-download"></i> Export Users
+                                    </a>
+                                </div>
+                                <div class="col-md-4 mb-3">
+                                    <a href="{{ url_for('admin.export_checkout_history') }}" class="btn btn-outline-success btn-block btn-lg">
+                                        <i class="fas fa-download"></i> Export Checkout History
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
+
+                {% if feature_settings.audit_logging_enabled %}
+                <!-- Audit Log Viewer -->
+                <div class="settings-section" id="section-audit" data-section-name="Audit Log">
+                    <button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-audit-body">
+                        <span class="section-toggle-label"><i class="fas fa-history"></i> Recent Audit Log (Last 50 Entries)</span>
+                        <i class="fas fa-chevron-down chevron"></i>
+                    </button>
+                    <div class="section-body" id="section-audit-body">
+                        <div class="setting-item">
+                            <div style="max-height: 400px; overflow-y: auto; background: #f8f9fa; padding: 15px; border-radius: 5px; font-family: monospace; font-size: 0.85rem;">
+                                {% if audit_entries %}
+                                    {% for entry in audit_entries[:50] %}
+                                    <div style="padding: 5px 0; border-bottom: 1px solid #dee2e6;">{{ entry.strip() }}</div>
+                                    {% endfor %}
+                                {% else %}
+                                    <p class="text-muted mb-0">No audit entries yet</p>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
             </div>
-            <div class="section-body">
-                <!-- Sign-in Enable/Disable -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-user-check"></i> Sign-in Enabled
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="signInEnabled" 
-                                       name="SIGN_IN_ATTEMPTS_ENABLED" 
-                                       {% if current_settings.SIGN_IN_ATTEMPTS_ENABLED %}checked{% endif %}>
-                                <label class="custom-control-label" for="signInEnabled">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">Disable to block all logins (maintenance mode).</p>
-                </div>
 
-                <!-- Rate Limiting -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-clock"></i> Rate Limiting
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="rateLimiting" 
-                                       name="SECURITY_RATE_LIMITING_ENABLED" 
-                                       {% if current_settings.SECURITY_RATE_LIMITING_ENABLED %}checked{% endif %}>
-                                <label class="custom-control-label" for="rateLimiting">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Prevents brute force login attacks by limiting login attempts to 5 per 5 minutes.
-                        <span class="badge badge-danger">Recommended: Enabled</span>
-                    </p>
-                    <div id="rateLimitConfig" class="setting-fields" style="display: {% if current_settings.SECURITY_RATE_LIMITING_ENABLED %}block{% else %}none{% endif %};">
-                        <div class="form-group mb-2">
-                            <label class="mb-1" for="rateLimitAttempts">Max Attempts</label>
-                            <input type="number" min="1" step="1" class="form-control" id="rateLimitAttempts" name="SECURITY_RATE_LIMIT_ATTEMPTS" value="{{ current_settings.SECURITY_RATE_LIMIT_ATTEMPTS }}">
-                        </div>
-                        <div class="form-group mb-0">
-                            <label class="mb-1" for="rateLimitWindow">Window (seconds)</label>
-                            <input type="number" min="30" step="30" class="form-control" id="rateLimitWindow" name="SECURITY_RATE_LIMIT_WINDOW" value="{{ current_settings.SECURITY_RATE_LIMIT_WINDOW }}">
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Strong Passwords -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-key"></i> Strong Password Requirements
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="strongPasswords" 
-                                       name="SECURITY_STRONG_PASSWORDS"
-                                       {% if current_settings.SECURITY_STRONG_PASSWORDS %}checked{% endif %}>
-                                <label class="custom-control-label" for="strongPasswords">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Enforces 8+ character passwords with uppercase, lowercase, and numbers.
-                        When disabled, only 6 character minimum is required.
-                        <span class="badge badge-danger">Recommended: Enabled</span>
-                    </p>
-                </div>
-
-                <!-- CSV Injection Protection -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-file-csv"></i> CSV Injection Protection
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="csvEscaping" 
-                                       name="SECURITY_CSV_ESCAPING"
-                                       {% if current_settings.SECURITY_CSV_ESCAPING %}checked{% endif %}>
-                                <label class="custom-control-label" for="csvEscaping">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Escapes special characters (=, +, -, @) in CSV exports to prevent formula injection attacks.
-                        <span class="badge badge-danger">Recommended: Enabled</span>
-                    </p>
-                </div>
-
-                <!-- Input Validation -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-check-circle"></i> Input Validation
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="inputValidation" 
-                                       name="SECURITY_INPUT_VALIDATION"
-                                       {% if current_settings.SECURITY_INPUT_VALIDATION %}checked{% endif %}>
-                                <label class="custom-control-label" for="inputValidation">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Validates UUIDs (1-50 chars, configurable), names (letters/spaces only), and limits notes to 500 characters.
-                        <span class="badge badge-info">Recommended: Enabled</span>
-                    </p>
-                </div>
-
-                <!-- File Upload Security -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-upload"></i> File Upload Security
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="fileValidation" 
-                                       name="SECURITY_VALIDATE_FILE_TYPES"
-                                       {% if current_settings.SECURITY_VALIDATE_FILE_TYPES %}checked{% endif %}>
-                                <label class="custom-control-label" for="fileValidation">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Validates actual file types using MIME type checking, not just file extensions.
-                        Limits uploads to 50MB.
-                        <span class="badge badge-warning">Recommended: Enabled</span>
-                    </p>
-                    <div class="form-group mt-2 mb-0">
-                        <label for="maxUpload">Max Upload (MB)</label>
-                        <input type="number" min="1" step="1" class="form-control" id="maxUpload" name="SECURITY_MAX_UPLOAD_SIZE_MB" value="{{ current_settings.SECURITY_MAX_UPLOAD_SIZE_MB }}">
-                    </div>
-                </div>
-
-                <!-- Secure Sessions -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-lock"></i> Secure Session Cookies
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="secureSessions" 
-                                       name="SECURITY_SECURE_SESSIONS"
-                                       {% if current_settings.SECURITY_SECURE_SESSIONS %}checked{% endif %}>
-                                <label class="custom-control-label" for="secureSessions">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Protects session cookies with HttpOnly, Secure (HTTPS), and SameSite flags.
-                        Disable "Secure" flag if not using HTTPS.
-                        <span class="badge badge-danger">Recommended: Enabled</span>
-                    </p>
-                    <div id="sessionConfig" class="setting-fields" style="display: {% if current_settings.SECURITY_SECURE_SESSIONS %}block{% else %}none{% endif %};">
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" id="cookieSecure" name="SECURITY_SESSION_COOKIE_SECURE" {% if current_settings.SECURITY_SESSION_COOKIE_SECURE %}checked{% endif %}>
-                            <label class="form-check-label" for="cookieSecure">Secure (HTTPS only)</label>
-                        </div>
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" id="cookieHttpOnly" name="SECURITY_SESSION_COOKIE_HTTPONLY" {% if current_settings.SECURITY_SESSION_COOKIE_HTTPONLY %}checked{% endif %}>
-                            <label class="form-check-label" for="cookieHttpOnly">HttpOnly</label>
-                        </div>
-                        <div class="form-group mt-2 mb-0">
-                            <label for="cookieSameSite">SameSite</label>
-                            <select class="form-control" id="cookieSameSite" name="SECURITY_SESSION_COOKIE_SAMESITE">
-                                {% for option in ['Lax','Strict','None'] %}
-                                    <option value="{{ option }}" {% if current_settings.SECURITY_SESSION_COOKIE_SAMESITE == option %}selected{% endif %}>{{ option }}</option>
-                                {% endfor %}
-                            </select>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Email Normalization -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-at"></i> Email Normalization
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="emailNormalization" 
-                                       name="SECURITY_NORMALIZE_EMAILS"
-                                       {% if current_settings.SECURITY_NORMALIZE_EMAILS %}checked{% endif %}>
-                                <label class="custom-control-label" for="emailNormalization">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Converts all emails to lowercase to prevent duplicate accounts with different cases.
-                        (User@Example.COM = user@example.com)
-                        <span class="badge badge-info">Recommended: Enabled</span>
-                    </p>
-                </div>
-
-                <!-- Dropdown Deduplication -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-list"></i> Dropdown Deduplication
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="dropdownDedup" 
-                                       name="SECURITY_DEDUPLICATE_DROPDOWNS"
-                                       {% if current_settings.SECURITY_DEDUPLICATE_DROPDOWNS %}checked{% endif %}>
-                                <label class="custom-control-label" for="dropdownDedup">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Case-insensitive deduplication of dropdown values.
-                        ("Violin" and "violin" appear as one entry)
-                        <span class="badge badge-info">Recommended: Enabled</span>
-                    </p>
-                </div>
-            </div>
+            <aside class="settings-rail" id="settingsRail">
+                <p class="settings-rail-title">Categories</p>
+                <a href="#section-security" data-target="section-security"><i class="fas fa-shield-alt"></i> Security</a>
+                <a href="#section-integrations" data-target="section-integrations"><i class="fas fa-plug"></i> Integrations</a>
+                <a href="#section-features" data-target="section-features"><i class="fas fa-magic"></i> Features</a>
+                <a href="#section-public" data-target="section-public"><i class="fas fa-globe"></i> Public Pages</a>
+                {% if feature_settings.export_functionality_enabled %}
+                <a href="#section-export" data-target="section-export"><i class="fas fa-file-export"></i> Quick Export</a>
+                {% endif %}
+                {% if feature_settings.audit_logging_enabled %}
+                <a href="#section-audit" data-target="section-audit"><i class="fas fa-history"></i> Audit Log</a>
+                {% endif %}
+            </aside>
         </div>
-
-        <!-- Integration Settings Section -->
-        <div class="settings-section">
-            <div class="section-header">
-                <i class="fas fa-plug"></i> Integration Settings
-            </div>
-            <div class="section-body">
-                <!-- Google Sheets -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fab fa-google"></i> Google Sheets Integration
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="googleSheets" 
-                                       name="GOOGLE_SHEETS_ENABLED"
-                                       {% if current_settings.GOOGLE_SHEETS_ENABLED %}checked{% endif %}>
-                                <label class="custom-control-label" for="googleSheets">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Enable automatic backup and restore with Google Sheets.
-                        Requires service account configuration.
-                    </p>
-                    <div id="googleSheetsConfig" class="setting-fields" style="display: {% if current_settings.GOOGLE_SHEETS_ENABLED %}block{% else %}none{% endif %};">
-                        <div class="form-group">
-                            <label for="gsCreds">Credentials File</label>
-                            <input type="text" class="form-control" id="gsCreds" name="GOOGLE_SHEETS_CREDENTIALS_FILE" value="{{ current_settings.GOOGLE_SHEETS_CREDENTIALS_FILE }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="gsBackupId">Backup Spreadsheet ID</label>
-                            <input type="text" class="form-control" id="gsBackupId" name="GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID" value="{{ current_settings.GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="gsBackupSheet">Backup Worksheet Name</label>
-                            <input type="text" class="form-control" id="gsBackupSheet" name="GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME" value="{{ current_settings.GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="gsFormsId">Forms Spreadsheet ID</label>
-                            <input type="text" class="form-control" id="gsFormsId" name="GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID" value="{{ current_settings.GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="gsFormsSheet">Checkout Form Worksheet Name</label>
-                            <input type="text" class="form-control" id="gsFormsSheet" name="GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME" value="{{ current_settings.GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="gsRenewalSheet">Renewal Form Worksheet Name</label>
-                            <input type="text" class="form-control" id="gsRenewalSheet" name="GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME" value="{{ current_settings.GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME or 'Form Responses 2' }}">
-                            <small class="form-text text-muted">Google Sheets worksheet name for renewal request responses (default: "Form Responses 2")</small>
-                        </div>
-                        <div class="form-group">
-                            <label for="studentCheckoutFormUrl">Student Checkout Form URL</label>
-                            <input type="url" class="form-control" id="studentCheckoutFormUrl" name="STUDENT_CHECKOUT_FORM_URL" value="{{ current_settings.STUDENT_CHECKOUT_FORM_URL or '' }}" placeholder="https://forms.gle/...">
-                            <small class="form-text text-muted">Shown as a button in checkout denial emails. Leave blank to omit.</small>
-                        </div>
-                        <div class="form-group">
-                            <label for="studentRenewalFormUrl">Student Renewal Form URL</label>
-                            <input type="url" class="form-control" id="studentRenewalFormUrl" name="STUDENT_RENEWAL_FORM_URL" value="{{ current_settings.STUDENT_RENEWAL_FORM_URL or '' }}" placeholder="https://forms.gle/...">
-                            <small class="form-text text-muted">Shown as a button in denial/rejection emails. Leave blank to omit.</small>
-                        </div>
-                        <div class="form-group">
-                            <label for="gsMode">Backup Mode</label>
-                            <select class="form-control" id="gsMode" name="GOOGLE_SHEETS_BACKUP_MODE">
-                                {% for mode in ['on_edit','timer','manual'] %}
-                                    <option value="{{ mode }}" {% if current_settings.GOOGLE_SHEETS_BACKUP_MODE == mode %}selected{% endif %}>{{ mode }}</option>
-                                {% endfor %}
-                            </select>
-                        </div>
-                        <div class="form-group" id="gsIntervalGroup" style="display: {% if current_settings.GOOGLE_SHEETS_BACKUP_MODE == 'timer' %}block{% else %}none{% endif %};">
-                            <label for="gsInterval">Timer Interval (seconds)</label>
-                            <input type="number" min="60" step="30" class="form-control" id="gsInterval" name="GOOGLE_SHEETS_BACKUP_INTERVAL" value="{{ current_settings.GOOGLE_SHEETS_BACKUP_INTERVAL }}">
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Email Notifications -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-envelope"></i> Email Notifications
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="emailNotifications" 
-                                       name="EMAIL_ENABLED"
-                                       {% if current_settings.EMAIL_ENABLED %}checked{% endif %}>
-                                <label class="custom-control-label" for="emailNotifications">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Send email notifications for checkout requests.
-                        Requires SMTP configuration.
-                    </p>
-                    <div id="emailConfig" class="setting-fields inline-grid" style="display: {% if current_settings.EMAIL_ENABLED %}grid{% else %}none{% endif %};">
-                        <div class="form-group">
-                            <label for="emailHost">SMTP Host</label>
-                            <input type="text" class="form-control" id="emailHost" name="EMAIL_HOST" value="{{ current_settings.EMAIL_HOST }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="emailPort">SMTP Port</label>
-                            <input type="number" min="1" class="form-control" id="emailPort" name="EMAIL_PORT" value="{{ current_settings.EMAIL_PORT }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="emailAddress">From Address</label>
-                            <input type="text" class="form-control" id="emailAddress" name="EMAIL_ADDRESS" value="{{ current_settings.EMAIL_ADDRESS }}">
-                        </div>
-                        <div class="form-group mb-0">
-                            <label for="emailPassword">App Password</label>
-                            <input type="password" class="form-control" id="emailPassword" name="EMAIL_PASSWORD" value="" placeholder="Leave blank to keep current password">
-                        </div>
-                    </div>
-
-                    <!-- Email Test Section -->
-                    <div id="emailTestSection" style="display: {% if current_settings.EMAIL_ENABLED %}block{% else %}none{% endif %}; margin-top: 1.5rem; border-top: 1px solid #e9ecef; padding-top: 1.25rem;">
-                        <h6 style="font-weight:600; margin-bottom:0.5rem;"><i class="fas fa-paper-plane"></i> Send Test Email</h6>
-                        <p class="text-muted" style="font-size:0.85rem; margin-bottom:1rem;">
-                            Send a sample email of any type to verify your SMTP configuration.
-                            Save your settings above before testing.
-                        </p>
-                        <div class="form-row align-items-end">
-                            <div class="form-group col-md-5 mb-2">
-                                <label for="testEmailRecipient">Recipient Address</label>
-                                <input type="email" class="form-control" id="testEmailRecipient" placeholder="you@example.com">
-                            </div>
-                            <div class="form-group col-md-4 mb-2">
-                                <label for="testEmailType">Email Type</label>
-                                <select class="form-control" id="testEmailType">
-                                    <option value="admin_notification">Admin — New Checkout Request</option>
-                                    <option value="admin_daily_summary">Admin — Daily Summary</option>
-                                    <option value="checkout_approved">Student — Checkout Approved</option>
-                                    <option value="checkout_denied">Student — Checkout Denied</option>
-                                    <option value="return_reminder">Student — Return Reminder (upcoming)</option>
-                                    <option value="return_reminder_overdue">Student — Return Reminder (overdue)</option>
-                                    <option value="return_confirmation">Student — Return Confirmation</option>
-                                    <option value="renewal_notification">Student — Checkout Renewed</option>
-                                    <option value="renewal_rejection">Student — Renewal Rejected</option>
-                                </select>
-                            </div>
-                            <div class="form-group col-md-3 mb-2">
-                                <button type="button" class="btn btn-outline-primary btn-block" id="sendTestEmailBtn" onclick="sendTestEmail()">
-                                    <i class="fas fa-paper-plane"></i> Send Test
-                                </button>
-                            </div>
-                        </div>
-                        <div id="testEmailResult" style="display:none;" class="mt-2"></div>
-                    </div>
-                </div>
-
-                <!-- Checkout Term Windows -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-calendar-alt"></i> School Year Window
-                        </h5>
-                    </div>
-                    <p class="setting-description mb-3">
-                        Used to compute due dates for School Year, Summer, and Both checkout terms.
-                        Enter dates as MM-DD (year is ignored).
-                    </p>
-                    <div class="form-row">
-                        <div class="form-group col-md-6">
-                            <label for="schoolYearStart">School Year Start (MM-DD)</label>
-                            <input type="text" class="form-control" id="schoolYearStart" name="SCHOOL_YEAR_START_MM_DD" value="{{ current_settings.SCHOOL_YEAR_START_MM_DD }}" placeholder="08-15">
-                        </div>
-                        <div class="form-group col-md-6">
-                            <label for="schoolYearEnd">School Year End (MM-DD)</label>
-                            <input type="text" class="form-control" id="schoolYearEnd" name="SCHOOL_YEAR_END_MM_DD" value="{{ current_settings.SCHOOL_YEAR_END_MM_DD }}" placeholder="06-15">
-                        </div>
-                    </div>
-                    <div class="form-row">
-                        <div class="form-group col-md-6">
-                            <label for="reminderStages">Reminder Stages (days)</label>
-                            <input type="text" class="form-control" id="reminderStages" name="CHECKOUT_REMINDER_STAGES" value="{{ current_settings.CHECKOUT_REMINDER_STAGES }}" placeholder="7,2,0,-3,-7">
-                            <small class="form-text text-muted">Comma-separated offsets: positive = before due, 0 = due today, negative = overdue.</small>
-                        </div>
-                        <div class="form-group col-md-6">
-                            <label for="checkinGraduatingYear">Check-In Focus Graduation Year</label>
-                            <input type="number" class="form-control" id="checkinGraduatingYear" name="CHECKIN_GRADUATING_YEAR" value="{{ current_settings.CHECKIN_GRADUATING_YEAR or now.year }}" min="2000" max="2200">
-                        </div>
-                    </div>
-                    <div class="form-group mb-0">
-                        <label for="cohortOverrides">Cohort School Year Overrides (JSON)</label>
-                        <textarea class="form-control" id="cohortOverrides" name="SCHOOL_YEAR_COHORT_OVERRIDES" rows="4" placeholder='{"2027": {"start_mm_dd": "08-15", "end_mm_dd": "06-01"}}'>{{ current_settings.SCHOOL_YEAR_COHORT_OVERRIDES }}</textarea>
-                        <small class="form-text text-muted">Optional JSON map keyed by graduation year to override school year start/end dates.</small>
-                    </div>
-                </div>
-
-                <!-- Storage Management -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-database"></i> Storage Management
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="storageEnabled" 
-                                       name="STORAGE_MANAGEMENT_ENABLED"
-                                       {% if current_settings.STORAGE_MANAGEMENT_ENABLED %}checked{% endif %}>
-                                <label class="custom-control-label" for="storageEnabled">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">Balance local vs cloud images; set compression and thresholds.</p>
-                    <div id="storageConfig" class="setting-fields inline-grid" style="display: {% if current_settings.STORAGE_MANAGEMENT_ENABLED %}grid{% else %}none{% endif %};">
-                        <div class="form-group">
-                            <label for="cloudPriority">Cloud Priority %</label>
-                            <input type="number" min="0" max="100" class="form-control" id="cloudPriority" name="CLOUD_STORAGE_PRIORITY_PERCENT" value="{{ current_settings.CLOUD_STORAGE_PRIORITY_PERCENT }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="localQuality">Local Quality</label>
-                            <input type="number" min="1" max="100" class="form-control" id="localQuality" name="LOCAL_COMPRESSION_QUALITY" value="{{ current_settings.LOCAL_COMPRESSION_QUALITY }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="maxWidth">Max Width</label>
-                            <input type="number" min="200" class="form-control" id="maxWidth" name="LOCAL_COMPRESSION_MAX_WIDTH" value="{{ current_settings.LOCAL_COMPRESSION_MAX_WIDTH }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="maxHeight">Max Height</label>
-                            <input type="number" min="200" class="form-control" id="maxHeight" name="LOCAL_COMPRESSION_MAX_HEIGHT" value="{{ current_settings.LOCAL_COMPRESSION_MAX_HEIGHT }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="driveWarn">Drive Warn %</label>
-                            <input type="number" min="10" max="100" class="form-control" id="driveWarn" name="GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT" value="{{ current_settings.GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="localWarn">Local Warn (GB)</label>
-                            <input type="number" min="1" class="form-control" id="localWarn" name="LOCAL_STORAGE_WARNING_THRESHOLD_GB" value="{{ current_settings.LOCAL_STORAGE_WARNING_THRESHOLD_GB }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="cleanupThreshold">Cleanup Start %</label>
-                            <input type="number" min="10" max="100" class="form-control" id="cleanupThreshold" name="AUTO_CLEANUP_THRESHOLD_PERCENT" value="{{ current_settings.AUTO_CLEANUP_THRESHOLD_PERCENT }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="retainDays">Min Retention (days)</label>
-                            <input type="number" min="1" class="form-control" id="retainDays" name="MIN_IMAGE_RETENTION_DAYS" value="{{ current_settings.MIN_IMAGE_RETENTION_DAYS }}">
-                        </div>
-                        <div class="form-check" style="align-self: center;">
-                            <input class="form-check-input" type="checkbox" id="autoCleanup" name="AUTO_CLEANUP_ENABLED" {% if current_settings.AUTO_CLEANUP_ENABLED %}checked{% endif %}>
-                            <label class="form-check-label" for="autoCleanup">Auto cleanup</label>
-                        </div>
-                        <div class="form-check" style="align-self: center;">
-                            <input class="form-check-input" type="checkbox" id="autoRebalance" name="AUTO_REBALANCE_ENABLED" {% if current_settings.AUTO_REBALANCE_ENABLED %}checked{% endif %}>
-                            <label class="form-check-label" for="autoRebalance">Auto rebalance</label>
-                        </div>
-                        <div class="form-group mb-0">
-                            <label for="rebalanceHours">Rebalance Interval (hours)</label>
-                            <input type="number" min="1" class="form-control" id="rebalanceHours" name="REBALANCE_CHECK_INTERVAL_HOURS" value="{{ current_settings.REBALANCE_CHECK_INTERVAL_HOURS }}">
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Feature Settings Section -->
-        <div class="settings-section">
-            <div class="section-header">
-                <i class="fas fa-magic"></i> Feature Settings
-            </div>
-            <div class="section-body">
-                <!-- Audit Logging -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-clipboard-list"></i> Audit Logging
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="auditLogging" 
-                                       name="audit_logging_enabled"
-                                       {% if feature_settings.audit_logging_enabled %}checked{% endif %}>
-                                <label class="custom-control-label" for="auditLogging">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Track all admin actions (delete, edit, approve, deny) in a separate audit log file.
-                        <span class="badge badge-info">Recommended: Enabled</span>
-                    </p>
-                </div>
-
-                <!-- CSV Formula Escaping (Enhanced) -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-shield-virus"></i> Enhanced CSV Formula Protection
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="csvFormulaEscaping" 
-                                       name="csv_formula_escaping_enabled"
-                                       {% if feature_settings.csv_formula_escaping_enabled %}checked{% endif %}>
-                                <label class="custom-control-label" for="csvFormulaEscaping">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Additional CSV injection protection that prepends single quote to values starting with =, +, -, @, etc.
-                        Works alongside basic CSV escaping.
-                        <span class="badge badge-danger">Recommended: Enabled</span>
-                    </p>
-                </div>
-
-                <!-- Export Functionality -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-download"></i> Export Functionality
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="exportFunctionality" 
-                                       name="export_functionality_enabled"
-                                       {% if feature_settings.export_functionality_enabled %}checked{% endif %}>
-                                <label class="custom-control-label" for="exportFunctionality">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Allow administrators to export instruments, users, and checkout history as CSV files.
-                        Accessible via Settings page.
-                    </p>
-                </div>
-
-                <!-- Activity Metrics -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-chart-line"></i> Activity Metrics
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="activityMetrics" 
-                                       name="activity_metrics_enabled"
-                                       {% if feature_settings.activity_metrics_enabled %}checked{% endif %}>
-                                <label class="custom-control-label" for="activityMetrics">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Display checkout count and last checkout date on instrument cards.
-                        Helps track popular instruments and usage patterns.
-                    </p>
-                </div>
-
-                <!-- Confirmation Dialogs -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-exclamation-triangle"></i> Confirmation Dialogs
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="confirmationDialogs" 
-                                       name="confirmation_dialogs_enabled"
-                                       {% if feature_settings.confirmation_dialogs_enabled %}checked{% endif %}>
-                                <label class="custom-control-label" for="confirmationDialogs">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Show "Are you sure?" confirmation dialogs before delete and other critical actions.
-                        Prevents accidental deletions.
-                    </p>
-                </div>
-
-                <!-- Auto-Approve Renewals -->
-                <div class="setting-item">
-                    <div class="setting-header">
-                        <h5 class="setting-title">
-                            <i class="fas fa-redo"></i> Auto-Approve Renewals
-                        </h5>
-                        <div class="setting-toggle">
-                            <div class="custom-control custom-switch">
-                                <input type="checkbox" class="custom-control-input" id="autoRenewEnabled"
-                                       name="auto_renew_enabled"
-                                       {% if feature_settings.auto_renew_enabled %}checked{% endif %}>
-                                <label class="custom-control-label" for="autoRenewEnabled">
-                                    <span class="toggle-on">Enabled</span>
-                                    <span class="toggle-off">Disabled</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="setting-description">
-                        Automatically approve renewal requests from verified non-graduating students.
-                        <span class="badge badge-warning">Seniors and unverifiable requests are always auto-rejected.</span>
-                    </p>
-                </div>
-            </div>
-        </div>
-
-        <!-- Export Actions (if enabled) -->
-        {% if feature_settings.export_functionality_enabled %}
-        <div class="settings-section">
-            <div class="section-header">
-                <i class="fas fa-file-export"></i> Quick Export
-            </div>
-            <div class="section-body">
-                <div class="row">
-                    <div class="col-md-4 mb-3">
-                        <a href="{{ url_for('admin.export_instruments') }}" class="btn btn-outline-success btn-block btn-lg">
-                            <i class="fas fa-download"></i> Export Instruments
-                        </a>
-                    </div>
-                    <div class="col-md-4 mb-3">
-                        <a href="{{ url_for('admin.export_users') }}" class="btn btn-outline-success btn-block btn-lg">
-                            <i class="fas fa-download"></i> Export Users
-                        </a>
-                    </div>
-                    <div class="col-md-4 mb-3">
-                        <a href="{{ url_for('admin.export_checkout_history') }}" class="btn btn-outline-success btn-block btn-lg">
-                            <i class="fas fa-download"></i> Export Checkout History
-                        </a>
-                    </div>
-                </div>
-            </div>
-        </div>
-        {% endif %}
-
-        <!-- Audit Log Viewer (if enabled) -->
-        {% if feature_settings.audit_logging_enabled %}
-        <div class="settings-section">
-            <div class="section-header">
-                <i class="fas fa-history"></i> Recent Audit Log (Last 50 Entries)
-            </div>
-            <div class="section-body">
-                <div style="max-height: 400px; overflow-y: auto; background: #f8f9fa; padding: 15px; border-radius: 5px; font-family: monospace; font-size: 0.85rem;">
-                    {% if audit_entries %}
-                        {% for entry in audit_entries[:50] %}
-                        <div style="padding: 5px 0; border-bottom: 1px solid #dee2e6;">{{ entry.strip() }}</div>
-                        {% endfor %}
-                    {% else %}
-                        <p class="text-muted mb-0">No audit entries yet</p>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-        {% endif %}
 
         <!-- Action Buttons -->
         <div class="d-flex flex-wrap justify-content-end action-btn-row mt-4 mb-5" style="gap: 0.5rem;">
@@ -765,35 +951,171 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    // ─── Conditional config-row visibility (legacy behavior) ─────────────
     const rateToggle = document.getElementById('rateLimiting');
     const rateConfig = document.getElementById('rateLimitConfig');
     const emailToggle = document.getElementById('emailNotifications');
     const emailConfig = document.getElementById('emailConfig');
     const storageToggle = document.getElementById('storageEnabled');
     const storageConfig = document.getElementById('storageConfig');
-
-    function syncRateConfigVisibility() {
-        rateConfig.style.display = rateToggle.checked ? 'block' : 'none';
-    }
-
     const emailTestSection = document.getElementById('emailTestSection');
 
+    function syncRateConfigVisibility() {
+        if (rateConfig) rateConfig.style.display = rateToggle.checked ? 'block' : 'none';
+    }
     function syncEmailConfigVisibility() {
         const on = emailToggle.checked;
-        emailConfig.style.display = on ? 'grid' : 'none';
-        emailTestSection.style.display = on ? 'block' : 'none';
+        if (emailConfig) emailConfig.style.display = on ? 'grid' : 'none';
+        if (emailTestSection) emailTestSection.style.display = on ? 'block' : 'none';
     }
-
     function syncStorageConfigVisibility() {
-        storageConfig.style.display = storageToggle.checked ? 'grid' : 'none';
+        if (storageConfig) storageConfig.style.display = storageToggle.checked ? 'grid' : 'none';
     }
 
-    rateToggle.addEventListener('change', syncRateConfigVisibility);
-    emailToggle.addEventListener('change', syncEmailConfigVisibility);
-    storageToggle.addEventListener('change', syncStorageConfigVisibility);
+    if (rateToggle) rateToggle.addEventListener('change', syncRateConfigVisibility);
+    if (emailToggle) emailToggle.addEventListener('change', syncEmailConfigVisibility);
+    if (storageToggle) storageToggle.addEventListener('change', syncStorageConfigVisibility);
     syncRateConfigVisibility();
     syncEmailConfigVisibility();
     syncStorageConfigVisibility();
+
+    // ─── Collapsible sections + localStorage ──────────────────────────────
+    const STORAGE_KEY = 'adminSettings.sectionState';
+    const sections = Array.from(document.querySelectorAll('.settings-section'));
+
+    function loadState() {
+        try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; }
+        catch (e) { return {}; }
+    }
+    function saveState(state) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+        catch (e) {}
+    }
+    function setCollapsed(section, collapsed, persist) {
+        section.classList.toggle('collapsed', collapsed);
+        const btn = section.querySelector('.section-toggle');
+        if (btn) btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        if (persist) {
+            const state = loadState();
+            state[section.id] = !collapsed;
+            saveState(state);
+        }
+    }
+
+    const initialState = loadState();
+    sections.forEach(function(section) {
+        if (initialState.hasOwnProperty(section.id) && initialState[section.id] === false) {
+            setCollapsed(section, true, false);
+        }
+        const btn = section.querySelector('.section-toggle');
+        if (btn) {
+            btn.addEventListener('click', function() {
+                setCollapsed(section, !section.classList.contains('collapsed'), true);
+            });
+        }
+    });
+
+    // ─── Right rail anchor nav: smooth scroll + auto-expand ──────────────
+    const railLinks = Array.from(document.querySelectorAll('.settings-rail a'));
+    railLinks.forEach(function(link) {
+        link.addEventListener('click', function(e) {
+            const targetId = link.dataset.target;
+            const target = document.getElementById(targetId);
+            if (!target) return;
+            e.preventDefault();
+            setCollapsed(target, false, true);
+            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            history.replaceState(null, '', '#' + targetId);
+        });
+    });
+
+    // ─── Scroll-spy: highlight the rail link for the section in view ─────
+    const idToLink = {};
+    railLinks.forEach(function(l) { idToLink[l.dataset.target] = l; });
+    if ('IntersectionObserver' in window) {
+        const observer = new IntersectionObserver(function(entries) {
+            entries.forEach(function(entry) {
+                const id = entry.target.id;
+                if (!idToLink[id]) return;
+                if (entry.isIntersecting) {
+                    railLinks.forEach(function(l) { l.classList.remove('is-active'); });
+                    idToLink[id].classList.add('is-active');
+                }
+            });
+        }, { rootMargin: '-20% 0px -70% 0px', threshold: 0 });
+        sections.forEach(function(s) { observer.observe(s); });
+    }
+
+    // ─── Search filter ───────────────────────────────────────────────────
+    const searchRow = document.getElementById('settingsSearchRow');
+    const searchInput = document.getElementById('settingsSearch');
+    const searchClear = document.getElementById('settingsSearchClear');
+    const searchEmpty = document.getElementById('settingsSearchEmpty');
+
+    // Pre-compute searchable text for each setting-item.
+    const items = Array.from(document.querySelectorAll('.setting-item'));
+    items.forEach(function(item) {
+        const titleText = (item.querySelector('.setting-title') || {}).textContent || '';
+        const tooltipText = Array.from(item.querySelectorAll('[data-tooltip]'))
+            .map(function(el) { return el.getAttribute('data-tooltip') || ''; })
+            .join(' ');
+        const labelText = Array.from(item.querySelectorAll('label'))
+            .map(function(el) { return el.textContent || ''; })
+            .join(' ');
+        item.dataset.search = (titleText + ' ' + tooltipText + ' ' + labelText).toLowerCase();
+    });
+
+    function applyFilter(query) {
+        const q = (query || '').trim().toLowerCase();
+        if (!q) {
+            // Restore all + persisted collapse state.
+            items.forEach(function(item) { item.classList.remove('is-hidden'); });
+            sections.forEach(function(section) {
+                section.classList.remove('is-hidden');
+                const persisted = loadState();
+                const open = !persisted.hasOwnProperty(section.id) || persisted[section.id] !== false;
+                setCollapsed(section, !open, false);
+            });
+            railLinks.forEach(function(l) { l.classList.remove('is-hidden'); });
+            searchEmpty.classList.remove('is-shown');
+            searchRow.classList.remove('has-query');
+            return;
+        }
+        searchRow.classList.add('has-query');
+        let anyVisible = false;
+        sections.forEach(function(section) {
+            const sectionItems = Array.from(section.querySelectorAll('.setting-item'));
+            let sectionMatch = false;
+            sectionItems.forEach(function(item) {
+                const isMatch = item.dataset.search.indexOf(q) !== -1;
+                item.classList.toggle('is-hidden', !isMatch);
+                if (isMatch) sectionMatch = true;
+            });
+            section.classList.toggle('is-hidden', !sectionMatch);
+            if (sectionMatch) {
+                setCollapsed(section, false, false);
+                anyVisible = true;
+            }
+            const link = idToLink[section.id];
+            if (link) link.classList.toggle('is-hidden', !sectionMatch);
+        });
+        searchEmpty.classList.toggle('is-shown', !anyVisible);
+    }
+
+    let searchTimer = null;
+    if (searchInput) {
+        searchInput.addEventListener('input', function() {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(function() { applyFilter(searchInput.value); }, 100);
+        });
+    }
+    if (searchClear) {
+        searchClear.addEventListener('click', function() {
+            searchInput.value = '';
+            applyFilter('');
+            searchInput.focus();
+        });
+    }
 });
 
 function sendTestEmail() {

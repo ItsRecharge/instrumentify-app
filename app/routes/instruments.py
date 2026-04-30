@@ -533,6 +533,20 @@ def _perform_renewal(instrument, new_term, admin_user, condition_images=''):
 
 def _handle_add_instrument():
     """Handle POST for adding instruments."""
+    def _render_with_error(error_msg, error_field=None):
+        brands, types, conditions = get_dropdown_values(
+            current_app.instrument_model.csv_file,
+            current_app.config.get('SECURITY_DEDUPLICATE_DROPDOWNS', True)
+        )
+        return render_template(
+            'add_instrument.html',
+            brands=brands, types=types, conditions=conditions,
+            config=current_app.config,
+            form_data=request.form,
+            error_msg=error_msg,
+            error_field=error_field,
+        ), 400
+
     form = request.form
     brand = form.get('brand', '').strip()
     if brand == 'Add new...':
@@ -598,10 +612,12 @@ def _handle_add_instrument():
         max_len = field_limits.get(field_name, 100)
         if len(field_value) > max_len:
             display_name = field_name.replace("_", " ").title()
-            flash(f'{display_name} exceeds maximum length: '
-                  f'{len(field_value)} characters entered, but maximum allowed is {max_len}. '
-                  f'Please shorten your input by {len(field_value) - max_len} character(s).', 'error')
-            return redirect(url_for('instruments.add_instrument'))
+            return _render_with_error(
+                f'{display_name} exceeds maximum length: '
+                f'{len(field_value)} characters entered, but maximum allowed is {max_len}. '
+                f'Please shorten your input by {len(field_value) - max_len} character(s).',
+                error_field=field_name,
+            )
 
     csv_escape = current_app.config.get('SECURITY_CSV_ESCAPING', True)
     brand = escape_csv_value(brand, csv_escape)
@@ -622,35 +638,43 @@ def _handle_add_instrument():
         if not uuid_code: missing.append('UUID')
         if not condition: missing.append('Condition')
         missing_str = ', '.join(missing)
-        flash(f'Required fields missing: {missing_str}. '
-              f'Please fill in all required fields before submitting.', 'error')
-        return redirect(url_for('instruments.add_instrument'))
+        first_missing = missing[0].lower().replace(' ', '_') if missing else None
+        return _render_with_error(
+            f'Required fields missing: {missing_str}. '
+            f'Please fill in all required fields before submitting.',
+            error_field=first_missing,
+        )
 
     if current_app.config.get('SECURITY_INPUT_VALIDATION'):
         uuid_pattern = current_app.config.get('SECURITY_UUID_PATTERN', r'^[a-zA-Z0-9\-_./:# +&]{1,100}$')
         if not validate_uuid(uuid_code, uuid_pattern):
-            # Extract max length from pattern if possible
             import re
             match = re.search(r'\{1,(\d+)\}', uuid_pattern)
             max_len = match.group(1) if match else '100'
-            flash(f'UUID validation failed: "{uuid_code}" is invalid. '
-                  f'UUIDs must be 1-{max_len} characters and can contain: letters (A-Z, a-z), numbers (0-9), '
-                  f'hyphens (-), underscores (_), dots (.), slashes (/), colons (:), hash (#), plus (+), '
-                  f'ampersand (&), and spaces. Your UUID has {len(uuid_code)} characters.', 'error')
-            return redirect(url_for('instruments.add_instrument'))
+            return _render_with_error(
+                f'UUID validation failed: "{uuid_code}" is invalid. '
+                f'UUIDs must be 1-{max_len} characters and can contain: letters (A-Z, a-z), numbers (0-9), '
+                f'hyphens (-), underscores (_), dots (.), slashes (/), colons (:), hash (#), plus (+), '
+                f'ampersand (&), and spaces. Your UUID has {len(uuid_code)} characters.',
+                error_field='uuid',
+            )
 
     if current_app.instrument_model.uuid_exists(uuid_code):
         existing = current_app.instrument_model.get_by_uuid(uuid_code)
         existing_desc = f"{existing.get('brand', 'Unknown')} {existing.get('instrument_type', 'Unknown')}" if existing else 'another instrument'
-        flash(f'UUID already exists: "{uuid_code}" is already assigned to {existing_desc}. '
-              f'Each instrument must have a unique UUID. Please use a different UUID or barcode.', 'error')
-        return redirect(url_for('instruments.add_instrument'))
+        return _render_with_error(
+            f'UUID already exists: "{uuid_code}" is already assigned to {existing_desc}. '
+            f'Each instrument must have a unique UUID. Please use a different UUID or barcode.',
+            error_field='uuid',
+        )
 
     # More flexible validation - only student_name required for checkout
     if checked_out:
         if not student_name:
-            flash('Student name is required when checking out!', 'error')
-            return redirect(url_for('instruments.add_instrument'))
+            return _render_with_error(
+                'Student name is required when checking out.',
+                error_field='student_name',
+            )
     # Location is optional - instruments can be in-transit or temporarily unlisted
 
     uploaded_files = request.files.getlist('images')
@@ -727,6 +751,35 @@ def _handle_edit_instrument(uuid_code):
     """Handle POST for editing an instrument."""
     csv_escape = current_app.config.get('SECURITY_CSV_ESCAPING', True)
 
+    submitted_uuid = (request.form.get('uuid') or '').strip()
+    target_uuid = uuid_code
+
+    if submitted_uuid and submitted_uuid != uuid_code:
+        ok, reason = current_app.instrument_model.change_uuid(uuid_code, submitted_uuid)
+        if not ok:
+            instrument = current_app.instrument_model.get_by_uuid(uuid_code)
+            return render_template(
+                'edit_instrument.html',
+                instrument=instrument,
+                form_data=request.form,
+                uuid_error=reason,
+                config=current_app.config,
+            ), 400
+        # Cascade to UUID-keyed dependent CSVs.
+        try:
+            current_app.checkout_history.rename_uuid(uuid_code, submitted_uuid)
+        except Exception as e:
+            current_app.logger.warning(f"checkout_history rename_uuid failed: {e}")
+        try:
+            current_app.return_reminder_tracker.rename_uuid(uuid_code, submitted_uuid)
+        except Exception as e:
+            current_app.logger.warning(f"return_reminder rename_uuid failed: {e}")
+        current_app.audit_logger.log(
+            'RENAME_UUID',
+            f"Renamed instrument UUID {uuid_code} -> {submitted_uuid}"
+        )
+        target_uuid = submitted_uuid
+
     updates = {
         'brand': escape_csv_value(request.form.get('brand', '').strip(), csv_escape),
         'instrument_type': escape_csv_value(request.form.get('instrument_type', '').strip(), csv_escape),
@@ -740,11 +793,11 @@ def _handle_edit_instrument(uuid_code):
         'notes': escape_csv_value(sanitize_notes(request.form.get('notes', ''), 1000), csv_escape),
     }
 
-    current_app.instrument_model.update(uuid_code, updates)
-    
+    current_app.instrument_model.update(target_uuid, updates)
+
     # Clear dropdown cache since values may have changed
     clear_dropdown_cache()
-    
+
     flash('Instrument updated successfully!', 'success')
 
     push_to_sheets_if_enabled('edit')

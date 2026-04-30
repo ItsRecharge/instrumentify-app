@@ -14,11 +14,11 @@
         <div class="container-fluid">
             <a class="navbar-brand" href="/">
                 {% if config.NAVBAR_USE_LOGO and config.NAVBAR_LOGO_PATH %}
-                    <img src="{{ url_for('static', filename=config.NAVBAR_LOGO_PATH) }}" 
-                         alt="{{ APP_NAME }}" 
+                    <img src="{{ url_for('static', filename=config.NAVBAR_LOGO_PATH) }}"
+                         alt="{{ APP_NAME }}"
                          style="max-height: 40px;">
                 {% else %}
-                    <i class="fas fa-music"></i> {{ config.APP_NAME }}
+                    {% if config.get('LANDING_PAGE_SHOW_NAVBAR_ICON', True) %}<i class="fas fa-music"></i> {% endif %}{{ config.APP_NAME }}
                 {% endif %}
             </a>
             <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarNav">
@@ -52,13 +52,25 @@
     <main class="container reveal-in">
         <section class="public-hero">
             <div class="hero-inner">
-                <h1 class="hero-title"><i class="fas fa-music"></i> Instrument Asset Tracking</h1>
+                <h1 class="hero-title">
+                    {% if config.get('LANDING_PAGE_SHOW_HERO_ICON', True) %}<i class="fas fa-music"></i> {% endif %}{{ config.get('LANDING_PAGE_TITLE') or 'Instrument Asset Tracking' }}
+                </h1>
                 <p class="hero-subtitle">
-                    Track inventory, monitor checkouts, and keep your program organized with a cleaner workflow built for busy music departments.
+                    {{ config.get('LANDING_PAGE_SUBTITLE') or 'Track inventory, monitor checkouts, and keep your program organized with a cleaner workflow built for busy music departments.' }}
                 </p>
                 <div class="hero-cta">
+                    {% if config.STUDENT_CHECKOUT_FORM_URL and config.get('LANDING_PAGE_SHOW_CHECKOUT_BUTTON', True) %}
+                    <a href="{{ config.STUDENT_CHECKOUT_FORM_URL }}" class="btn btn-light" target="_blank" rel="noopener">
+                        <i class="fas fa-clipboard-list"></i> Checkout an Instrument
+                    </a>
+                    {% endif %}
+                    {% if config.STUDENT_RENEWAL_FORM_URL and config.get('LANDING_PAGE_SHOW_RENEWAL_BUTTON', True) %}
+                    <a href="{{ config.STUDENT_RENEWAL_FORM_URL }}" class="btn btn-light" target="_blank" rel="noopener">
+                        <i class="fas fa-redo"></i> Renew a Checkout
+                    </a>
+                    {% endif %}
                     {% if config.PUBLIC_CATALOG_ENABLED %}
-                    <a href="/catalog" class="btn btn-light">
+                    <a href="/catalog" class="btn btn-outline-light">
                         <i class="fas fa-guitar"></i> Browse Catalog
                     </a>
                     {% endif %}

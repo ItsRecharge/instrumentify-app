@@ -71,7 +71,21 @@ def load_step(n):
         return err
     if n < 1 or n > 5:
         return jsonify({'error': 'Invalid step'}), 400
-    return render_template(f'setup/step_{n}.html', config=current_app.config)
+    feature_settings = current_app.feature_settings.load() if hasattr(current_app, 'feature_settings') else {}
+
+    # Resolve actual file presence so the upload buttons don't show a green
+    # check just because a non-empty placeholder string is sitting in config.
+    creds_path = current_app.config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', '') or ''
+    creds_present = bool(creds_path) and os.path.exists(creds_path)
+
+    favicon_rel = current_app.config.get('FAVICON_PATH', '') or ''
+    favicon_full = os.path.join(current_app.base_dir, 'static', favicon_rel) if favicon_rel else ''
+    favicon_present = bool(favicon_full) and os.path.exists(favicon_full)
+
+    return render_template(f'setup/step_{n}.html', config=current_app.config,
+                           feature_settings=feature_settings,
+                           creds_present=creds_present,
+                           favicon_present=favicon_present)
 
 
 @setup_bp.route('/step/<int:n>', methods=['POST'])
@@ -257,10 +271,8 @@ def _handle_step_2(data):
                                              write_config_security, ConfigWriteError)
     errors = {}
 
-    loan_period       = _coerce_int(data.get('loan_period_days'), 90)
     school_start      = data.get('school_year_start', '08-15').strip()
     school_end        = data.get('school_year_end', '06-15').strip()
-    graduating_year   = _coerce_int(data.get('graduating_year'), 2026)
     reminder_interval = _coerce_int(data.get('reminder_interval'), 3600)
     reminder_hour     = _coerce_int(data.get('reminder_send_hour'), 8)
     signup_exp        = _coerce_int(data.get('signup_code_expiration'), 60)
@@ -295,10 +307,12 @@ def _handle_step_2(data):
     if errors:
         return errors
 
+    renewal_window_months = current_app.config.get('RENEWAL_WINDOW_MONTHS_BEFORE_END', 2)
+
     try:
         write_config_server(
-            loan_period_days=loan_period, school_year_start=school_start,
-            school_year_end=school_end, graduating_year=graduating_year,
+            school_year_start=school_start, school_year_end=school_end,
+            renewal_window_months=renewal_window_months,
             reminder_stages=reminder_stages, reminder_interval=reminder_interval,
             reminder_send_hour=reminder_hour, signup_code_expiration=signup_exp,
             return_reminders_enabled=reminders_on,
@@ -316,17 +330,16 @@ def _handle_step_2(data):
         return {'_': str(e)}
 
     current_app.config.update({
-        'CHECKOUT_LOAN_PERIOD_DAYS': loan_period,
         'SCHOOL_YEAR_START_MM_DD': school_start,
         'SCHOOL_YEAR_END_MM_DD': school_end,
-        'CHECKIN_GRADUATING_YEAR': graduating_year,
         'CHECKOUT_REMINDER_STAGES': reminder_stages,
     })
     return {}
 
 
 def _handle_step_3(data):
-    from app.services.config_writer import write_config_integrations, ConfigWriteError
+    from app.services.config_writer import (write_config_integrations,
+                                              write_renewal_window, ConfigWriteError)
     errors = {}
 
     email_on     = _coerce_bool(data.get('email_enabled'), False)
@@ -359,10 +372,22 @@ def _handle_step_3(data):
     sheets_interval = _coerce_int(data.get('google_sheets_backup_interval'), 300)
     storage_on      = _coerce_bool(data.get('storage_management_enabled'), True)
 
+    backup_ws       = data.get('google_sheets_backup_worksheet_name', 'data').strip() or 'data'
+    checkout_ws     = data.get('google_forms_checkout_worksheet_name', 'Form Responses 1').strip() or 'Form Responses 1'
+    renewal_ws      = data.get('google_forms_renewal_worksheet_name', 'Form Responses 2').strip() or 'Form Responses 2'
+
     # Student-facing Google Form URLs. Optional — empty string means the
     # corresponding button is suppressed in denial/rejection emails.
     student_checkout_form_url = data.get('student_checkout_form_url', '').strip()
     student_renewal_form_url  = data.get('student_renewal_form_url', '').strip()
+
+    # Renewal policy
+    auto_renew_on        = _coerce_bool(data.get('auto_renew_enabled'), False)
+    renewal_window_months = _coerce_int(data.get('renewal_window_months'), 2)
+    if renewal_window_months < 1:
+        renewal_window_months = 1
+    if renewal_window_months > 12:
+        renewal_window_months = 12
 
     def _is_valid_url(u):
         # Light validation — full URL parsing is overkill for an optional field.
@@ -394,14 +419,28 @@ def _handle_step_3(data):
             storage_management_enabled=storage_on,
             student_checkout_form_url=student_checkout_form_url,
             student_renewal_form_url=student_renewal_form_url,
+            google_sheets_backup_worksheet_name=backup_ws,
+            google_forms_checkout_worksheet_name=checkout_ws,
+            google_forms_renewal_worksheet_name=renewal_ws,
         )
+        write_renewal_window(renewal_window_months)
     except ConfigWriteError as e:
         return {'_': str(e)}
+
+    if hasattr(current_app, 'feature_settings'):
+        existing = current_app.feature_settings.load() or {}
+        existing['auto_renew_enabled'] = auto_renew_on
+        current_app.feature_settings.save(existing)
 
     current_app.config['EMAIL_ENABLED'] = email_on
     current_app.config['GOOGLE_SHEETS_ENABLED'] = sheets_on
     current_app.config['STUDENT_CHECKOUT_FORM_URL'] = student_checkout_form_url
     current_app.config['STUDENT_RENEWAL_FORM_URL'] = student_renewal_form_url
+    current_app.config['RENEWAL_WINDOW_MONTHS_BEFORE_END'] = renewal_window_months
+    current_app.config['GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME'] = backup_ws
+    current_app.config['GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME'] = checkout_ws
+    current_app.config['GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME'] = renewal_ws
+    current_app.config['GOOGLE_SHEETS_CREDENTIALS_FILE'] = sheets_creds
     return {}
 
 

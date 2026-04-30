@@ -257,6 +257,32 @@ app.google_sheets = GoogleSheetsService(app.config, INSTRUMENT_FILE, instrument_
 app.audit_logger = AuditLogger(AUDIT_LOG_FILE)
 app.feature_settings = FeatureSettings(FEATURE_SETTINGS_FILE)
 
+# Surface what data the container is actually reading at boot. If the user
+# pulls a fresh image and sees non-zero row counts here, it means the host
+# volume (or a previously bind-mounted directory) still has data that may be
+# stale from earlier testing — see docs/CLEANING_DEPLOYED_DATA.md.
+def _log_data_inventory():
+    import csv as _csv
+    files_to_count = [
+        ('instruments.csv',     INSTRUMENT_FILE),
+        ('checkout_history.csv', CHECKOUT_HISTORY_FILE),
+        ('checkout_requests.csv', CHECKOUT_REQUESTS_FILE),
+        ('renewal_requests.csv',  RENEWAL_REQUESTS_FILE),
+        ('users.csv',            CSV_FILE),
+    ]
+    for label, path in files_to_count:
+        if not os.path.exists(path):
+            app.logger.info(f"[Data] {label}: file not present at {path}")
+            continue
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                rows = sum(1 for _ in _csv.DictReader(f))
+            app.logger.info(f"[Data] {label} ({path}): {rows} rows")
+        except Exception as e:
+            app.logger.warning(f"[Data] {label} ({path}): could not count rows ({e})")
+
+_log_data_inventory()
+
 # Initialize storage manager
 app.storage_manager = None
 if STORAGE_MANAGEMENT_ENABLED:
@@ -363,6 +389,8 @@ def _auto_process_renewal_requests():
     )
     auto_renew = app.feature_settings.get('auto_renew_enabled', False)
 
+    window_months = app.config.get('RENEWAL_WINDOW_MONTHS_BEFORE_END', 2)
+
     for req in reqs:
         instrument = app.instrument_model.get_by_uuid(req.get('uuid', ''))
 
@@ -383,6 +411,18 @@ def _auto_process_renewal_requests():
             continue
         elif req.get('is_senior'):
             rejection = "Graduating seniors cannot renew — please return the instrument to the music department."
+        elif req.get('window_ok') is False:
+            due_display = req.get('instrument_due_date', '') or 'your current due date'
+            if req.get('window_reason') == 'too_early':
+                rejection = (
+                    f"Your renewal request was submitted more than {window_months} month(s) "
+                    f"before your due date ({due_display}). Please resubmit closer to the due date."
+                )
+            else:
+                rejection = (
+                    f"Your renewal request was submitted after your due date ({due_display}). "
+                    "Please contact the music department."
+                )
         else:
             rejection = None
 
@@ -710,7 +750,9 @@ def check_user_authentication():
             endpoint.startswith('static') or
             endpoint in ('auth.login', 'setup.index', 'setup.load_step',
                          'setup.submit_step', 'setup.status',
-                         'setup.finish', 'setup.generate_secret')
+                         'setup.finish', 'setup.generate_secret',
+                         'setup.upload_credentials', 'setup.upload_favicon',
+                         'index', 'public_catalog', 'features')
         )
         if not allowed:
             return redirect(url_for('auth.login'))

@@ -62,6 +62,20 @@ LANDING_PAGE_SHOW_STATS = True
 # Show features section (6 feature cards)
 LANDING_PAGE_SHOW_FEATURES = True
 
+# Show the eighth-note icon next to the hero title
+LANDING_PAGE_SHOW_HERO_ICON = True
+
+# Show the eighth-note icon next to the navbar brand
+LANDING_PAGE_SHOW_NAVBAR_ICON = True
+
+# Show the "Checkout an Instrument" hero button. Only effective when
+# STUDENT_CHECKOUT_FORM_URL is also set in config_integrations.py.
+LANDING_PAGE_SHOW_CHECKOUT_BUTTON = True
+
+# Show the "Renew a Checkout" hero button. Only effective when
+# STUDENT_RENEWAL_FORM_URL is also set in config_integrations.py.
+LANDING_PAGE_SHOW_RENEWAL_BUTTON = True
+
 # ============================================
 # LANDING PAGE FEATURES CONTENT
 # ============================================
