@@ -38,6 +38,7 @@ CHECKOUT_REMINDER_DAYS_BEFORE = 2
 CHECKOUT_REMINDER_STAGES = [7, 2, 0, -3, -7]
 CHECKOUT_REMINDER_INTERVAL_SECONDS = 3600
 CHECKOUT_REMINDER_SEND_HOUR = 8
+LATE_EMAIL_INTERVAL_DAYS = 0  # 0 = disabled; N = email every N days after checkout is overdue
 
 # School year term boundaries (MM-DD format)
 SCHOOL_YEAR_START_MM_DD = '08-15'

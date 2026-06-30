@@ -49,7 +49,7 @@ RENEWAL_REQUESTS_REFRESH_INTERVAL = 60  # seconds
 STORAGE_MANAGEMENT_ENABLED = True
 
 # Storage thresholds and limits
-GOOGLE_DRIVE_STORAGE_LIMIT_GB = 15  # Your Google Drive total storage
+GOOGLE_DRIVE_STORAGE_LIMIT_GB = 15  # Total storage in GB; set to 0 for Unlimited (e.g. Google Workspace)
 GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT = 80  # Warn when 80% full
 LOCAL_STORAGE_WARNING_THRESHOLD_GB = 5  # Warn when local has less than 5GB free
 

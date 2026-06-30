@@ -5,6 +5,8 @@ import re
 import csv
 import io
 import json
+import subprocess
+import bcrypt
 from flask import Blueprint, request, redirect, url_for, session, flash, render_template, jsonify, make_response, current_app
 from datetime import datetime
 from app.utils.helpers import compute_due_date_for_term, get_term_due_dates, push_to_sheets_if_enabled, get_current_graduating_year
@@ -154,6 +156,7 @@ def settings():
             'EMAIL_ADDRESS': _get_str('EMAIL_ADDRESS', current_app.config.get('EMAIL_ADDRESS', '')),
             'EMAIL_PASSWORD': _get_secret('EMAIL_PASSWORD'),
             'CHECKOUT_REMINDER_STAGES': _get_str('CHECKOUT_REMINDER_STAGES', current_app.config.get('CHECKOUT_REMINDER_STAGES', '7,2,0,-3,-7')),
+            'LATE_EMAIL_INTERVAL_DAYS': _get_int('LATE_EMAIL_INTERVAL_DAYS', current_app.config.get('LATE_EMAIL_INTERVAL_DAYS', 0)),
             'SCHOOL_YEAR_START_MM_DD': _get_str('SCHOOL_YEAR_START_MM_DD', current_app.config.get('SCHOOL_YEAR_START_MM_DD', '08-15')),
             'SCHOOL_YEAR_END_MM_DD': _get_str('SCHOOL_YEAR_END_MM_DD', current_app.config.get('SCHOOL_YEAR_END_MM_DD', '06-15')),
             'SCHOOL_YEAR_COHORT_OVERRIDES': _get_str('SCHOOL_YEAR_COHORT_OVERRIDES', current_app.config.get('SCHOOL_YEAR_COHORT_OVERRIDES', '{}')),
@@ -176,6 +179,7 @@ def settings():
             'NAVBAR_LOGO_HEIGHT': _get_int('NAVBAR_LOGO_HEIGHT', current_app.config.get('NAVBAR_LOGO_HEIGHT', 40)),
             'FAVICON_PATH': _get_str('FAVICON_PATH', current_app.config.get('FAVICON_PATH', 'favicon.ico')),
             'LANDING_PAGE_FOOTER_TEXT': _get_str('LANDING_PAGE_FOOTER_TEXT', current_app.config.get('LANDING_PAGE_FOOTER_TEXT', '')),
+            'FOOTER_LICENSED_TO': _get_str('FOOTER_LICENSED_TO', current_app.config.get('FOOTER_LICENSED_TO', '')),
             # Server misc
             'SIGNUP_CODE_EXPIRATION_MINUTES': _get_int('SIGNUP_CODE_EXPIRATION_MINUTES', current_app.config.get('SIGNUP_CODE_EXPIRATION_MINUTES', 60)),
             'APP_NAME': _get_str('APP_NAME', current_app.config.get('APP_NAME', '')),
@@ -263,6 +267,7 @@ def settings():
                 'EMAIL_ADDRESS': 'config/config_integrations.py',
                 'EMAIL_PASSWORD': 'config/config_integrations.py',
                 'CHECKOUT_REMINDER_STAGES': 'config/config_server.py',
+                'LATE_EMAIL_INTERVAL_DAYS': 'config/config_server.py',
                 'SCHOOL_YEAR_START_MM_DD': 'config/config_server.py',
                 'SCHOOL_YEAR_END_MM_DD': 'config/config_server.py',
                 'SCHOOL_YEAR_COHORT_OVERRIDES': 'config/config_server.py',
@@ -298,6 +303,7 @@ def settings():
                 'NAVBAR_LOGO_HEIGHT': 'config/config_landing_page.py',
                 'FAVICON_PATH': 'config/config_landing_page.py',
                 'LANDING_PAGE_FOOTER_TEXT': 'config/config_landing_page.py',
+                'FOOTER_LICENSED_TO': 'config/config_landing_page.py',
                 'SIGNUP_CODE_EXPIRATION_MINUTES': 'config/config_server.py',
                 'APP_NAME': 'config/config.py',
             }
@@ -507,16 +513,161 @@ def user_management():
 @admin_bp.route('/user-menu')
 def user_menu():
     """User menu with signup codes."""
-    from flask import current_app
-    
+    return redirect(url_for('admin.users'))
+
+
+@admin_bp.route('/users')
+def users():
+    """User management page — list all users, manage access."""
     if 'user' not in session:
         return redirect(url_for('auth.login'))
-    
+    all_users = current_app.user_model.get_all_users()
     active_codes = current_app.signup_manager.get_active_codes()
-    return render_template('user_menu.html',
-                         user=session.get('user', 'Unknown'),
-                         active_codes=active_codes,
-                         config=current_app.config)
+    signup_url_base = request.host_url.rstrip('/') + url_for('auth.signup')
+    return render_template('admin_users.html',
+                           user=session.get('user', 'Unknown'),
+                           all_users=all_users,
+                           active_codes=active_codes,
+                           signup_url_base=signup_url_base,
+                           config=current_app.config)
+
+
+@admin_bp.route('/users/delete', methods=['POST'])
+def users_delete():
+    """Remove a regular user by email."""
+    if 'user' not in session:
+        return redirect(url_for('auth.login'))
+    email = request.form.get('email', '').strip()
+    if not email:
+        flash('No email provided.', 'danger')
+        return redirect(url_for('admin.users'))
+    if email.lower() == current_app.config.get('ADMIN_EMAIL', '').lower():
+        flash('Cannot delete the admin account.', 'danger')
+        return redirect(url_for('admin.users'))
+    if current_app.user_model.delete_user(email):
+        flash(f'User {email} removed.', 'success')
+    else:
+        flash(f'User {email} not found.', 'warning')
+    return redirect(url_for('admin.users'))
+
+
+@admin_bp.route('/users/add', methods=['POST'])
+def users_add():
+    """Manually add a new user."""
+    if 'user' not in session:
+        return redirect(url_for('auth.login'))
+    first_name = request.form.get('first_name', '').strip()
+    last_name = request.form.get('last_name', '').strip()
+    email = request.form.get('email', '').strip()
+    password = request.form.get('password', '').strip()
+    if not all([first_name, last_name, email, password]):
+        flash('All fields are required to add a user.', 'danger')
+        return redirect(url_for('admin.users'))
+    if current_app.user_model.exists(email):
+        flash(f'{email} is already registered.', 'warning')
+        return redirect(url_for('admin.users'))
+    current_app.user_model.register(first_name, last_name, email, password)
+    flash(f'User {first_name} {last_name} ({email}) added.', 'success')
+    return redirect(url_for('admin.users'))
+
+
+@admin_bp.route('/users/invite', methods=['POST'])
+def users_invite():
+    """Generate a signup code and optionally email the invite link."""
+    if 'user' not in session:
+        return redirect(url_for('auth.login'))
+    recipient_email = request.form.get('invite_email', '').strip()
+    code, expires_at = current_app.signup_manager.create()
+    signup_link = request.host_url.rstrip('/') + url_for('auth.signup') + f'?code={code}'
+
+    if recipient_email and current_app.config.get('EMAIL_ENABLED'):
+        app_name = current_app.config.get('APP_NAME', 'Instrument Tracking')
+        subject = f'You\'ve been invited to {app_name}'
+        body = (
+            f'Hi,\n\nYou have been invited to join {app_name}.\n\n'
+            f'Click the link below (or copy it into your browser) to create your account:\n\n'
+            f'{signup_link}\n\n'
+            f'This invite link expires at {expires_at}.\n\n'
+            f'— {app_name} Admin'
+        )
+        try:
+            current_app.email_service._send_plain(recipient_email, subject, body)
+            flash(f'Invite sent to {recipient_email}. Code: {code}', 'success')
+        except Exception as e:
+            current_app.logger.warning(f'Invite email failed: {e}')
+            flash(f'Email failed — share this link manually: {signup_link}', 'warning')
+    else:
+        flash(f'Invite link generated. Share it: {signup_link}', 'success')
+    return redirect(url_for('admin.users'))
+
+
+_SHELL_UNLOCK_SECONDS = 30 * 60  # 30-minute session
+
+
+def _shell_is_unlocked():
+    ts = session.get('shell_unlocked_at')
+    if not ts:
+        return False
+    try:
+        unlocked = datetime.fromisoformat(ts)
+        return (datetime.utcnow() - unlocked).total_seconds() < _SHELL_UNLOCK_SECONDS
+    except Exception:
+        return False
+
+
+@admin_bp.route('/shell/lock')
+def shell_lock():
+    """Manually lock the shell session."""
+    if 'user' not in session:
+        return redirect(url_for('auth.login'))
+    session.pop('shell_unlocked_at', None)
+    return redirect(url_for('admin.shell'))
+
+
+@admin_bp.route('/shell/unlock', methods=['POST'])
+def shell_unlock():
+    """Verify admin password and grant shell access for this session."""
+    if 'user' not in session:
+        return redirect(url_for('auth.login'))
+    password = request.form.get('shell_password', '')
+    pw_hash = current_app.config.get('ADMIN_PASSWORD_HASH', '')
+    if pw_hash.startswith('$2') and bcrypt.checkpw(password.encode('utf-8'), pw_hash.encode('utf-8')):
+        session['shell_unlocked_at'] = datetime.utcnow().isoformat()
+        return redirect(url_for('admin.shell'))
+    flash('Incorrect admin password.', 'danger')
+    return redirect(url_for('admin.shell'))
+
+
+@admin_bp.route('/shell', methods=['GET', 'POST'])
+def shell():
+    """Server shell — execute commands on the host machine."""
+    if 'user' not in session:
+        return redirect(url_for('auth.login'))
+    if request.method == 'GET':
+        return render_template('admin_shell.html',
+                               user=session.get('user', 'Unknown'),
+                               config=current_app.config,
+                               shell_unlocked=_shell_is_unlocked(),
+                               unlock_minutes=_SHELL_UNLOCK_SECONDS // 60)
+    # POST — execute command; require active shell unlock
+    if not _shell_is_unlocked():
+        return jsonify({'stdout': '', 'stderr': 'Shell session expired. Re-authenticate.', 'returncode': 403}), 403
+    cmd = request.form.get('cmd', '').strip()
+    if not cmd:
+        return jsonify({'stdout': '', 'stderr': '', 'returncode': 0})
+    try:
+        result = subprocess.run(
+            cmd, shell=True, capture_output=True, text=True, timeout=30
+        )
+        return jsonify({
+            'stdout': result.stdout,
+            'stderr': result.stderr,
+            'returncode': result.returncode,
+        })
+    except subprocess.TimeoutExpired:
+        return jsonify({'stdout': '', 'stderr': 'Command timed out (30s limit).', 'returncode': -1})
+    except Exception as e:
+        return jsonify({'stdout': '', 'stderr': str(e), 'returncode': -1})
 
 
 @admin_bp.route('/manual-checkout', methods=['GET', 'POST'])

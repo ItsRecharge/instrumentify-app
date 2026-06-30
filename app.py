@@ -588,11 +588,22 @@ def _send_due_reminders():
             continue
 
         days_until_due = (due_date - today).days
-        matching_offsets = [offset for offset in reminder_offsets if days_until_due == offset]
-        if not matching_offsets:
-            continue
 
-        stage_offset = matching_offsets[0]
+        # Determine whether this instrument gets an email today and which stage
+        # to use for dedup-tracking.
+        matching_offsets = [offset for offset in reminder_offsets if days_until_due == offset]
+        if matching_offsets:
+            stage_offset = matching_offsets[0]
+        else:
+            # Check recurring late emails: every N days after the due date.
+            late_interval = int(app.config.get('LATE_EMAIL_INTERVAL_DAYS', 0) or 0)
+            if (late_interval > 0
+                    and days_until_due < 0
+                    and abs(days_until_due) % late_interval == 0):
+                stage_offset = days_until_due  # Each overdue day is its own tracking key
+            else:
+                continue
+
         reminder_key = f"{due_date.isoformat()}|{stage_offset}"
         if app.return_reminder_tracker.was_sent(instrument.get('uuid'), reminder_key):
             continue
@@ -751,8 +762,7 @@ def check_user_authentication():
             endpoint in ('auth.login', 'setup.index', 'setup.load_step',
                          'setup.submit_step', 'setup.status',
                          'setup.finish', 'setup.generate_secret',
-                         'setup.upload_credentials', 'setup.upload_favicon',
-                         'index', 'public_catalog', 'features')
+                         'setup.upload_credentials', 'setup.upload_favicon')
         )
         if not allowed:
             return redirect(url_for('auth.login'))

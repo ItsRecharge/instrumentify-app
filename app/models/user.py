@@ -197,6 +197,17 @@ class UserModel:
         
         return False
     
+    def _read_fieldnames(self):
+        """Return the CSV fieldnames, falling back to the base set."""
+        try:
+            with open(self.csv_file, 'r', encoding='utf-8') as f:
+                reader = csv.DictReader(f)
+                if reader.fieldnames:
+                    return list(reader.fieldnames)
+        except (FileNotFoundError, Exception):
+            pass
+        return ['first_name', 'last_name', 'email', 'password']
+
     def update_password(self, email, new_password):
         """Replace the bcrypt hash for a user identified by email.
 
@@ -208,9 +219,9 @@ class UserModel:
         target = normalize_email(email, self.config.get('SECURITY_NORMALIZE_EMAILS', True))
         new_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
 
-        fieldnames = ['first_name', 'last_name', 'email', 'password']
         updated = False
         with locked_file_path(self.csv_file):
+            fieldnames = self._read_fieldnames()
             rows = []
             try:
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
@@ -234,6 +245,57 @@ class UserModel:
 
             atomic_write_csv(self.csv_file, fieldnames, rows)
 
+        self._cache.clear()
+        return True
+
+    def get_all_users(self):
+        """Return all regular users as a list of dicts (password excluded)."""
+        users = []
+        try:
+            with locked_file_path(self.csv_file):
+                with open(self.csv_file, 'r', encoding='utf-8') as f:
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        if not row:
+                            continue
+                        users.append({
+                            'first_name': row.get('first_name', ''),
+                            'last_name': row.get('last_name', ''),
+                            'email': row.get('email', ''),
+                            'role': row.get('role', 'user'),
+                            'email_notifications': row.get('email_notifications', 'No'),
+                        })
+        except FileNotFoundError:
+            pass
+        return users
+
+    def delete_user(self, email):
+        """Remove a user by email. Returns True if found and deleted."""
+        from app.utils.file_ops import atomic_write_csv
+        target = normalize_email(email, self.config.get('SECURITY_NORMALIZE_EMAILS', True))
+        deleted = False
+        with locked_file_path(self.csv_file):
+            fieldnames = self._read_fieldnames()
+            rows = []
+            try:
+                with open(self.csv_file, 'r', encoding='utf-8') as f:
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        if not row:
+                            continue
+                        row_email = normalize_email(
+                            row.get('email', ''),
+                            self.config.get('SECURITY_NORMALIZE_EMAILS', True)
+                        )
+                        if row_email == target:
+                            deleted = True
+                            continue
+                        rows.append(row)
+            except FileNotFoundError:
+                return False
+            if not deleted:
+                return False
+            atomic_write_csv(self.csv_file, fieldnames, rows)
         self._cache.clear()
         return True
 

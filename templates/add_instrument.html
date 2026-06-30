@@ -108,6 +108,12 @@
                 <small class="form-text text-muted"><span id="notes-count">0</span>/1000 characters</small>
             </div>
 
+            <!-- School Level -->
+            <div class="form-check mb-3">
+                <input type="checkbox" class="form-check-input" id="middle_school" name="middle_school" {% if form_data and form_data.get('middle_school') %}checked{% endif %}>
+                <label class="form-check-label" for="middle_school">Middle School instrument (leave unchecked for High School)</label>
+            </div>
+
             <div class="d-flex justify-content-between">
                 <!-- Add Instrument Button -->
                 <button type="submit" class="btn btn-success">Add Instrument</button>

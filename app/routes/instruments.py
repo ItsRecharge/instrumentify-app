@@ -37,6 +37,7 @@ def list_instruments():
     condition_filter = request.args.get('condition', '').strip()
     status_filter = request.args.get('checked_out', '').strip()
     uuid_filter = request.args.get('uuid', '').strip()
+    school_level_filter = request.args.get('school_level', '').strip()
     
     # Filter instruments based on query parameters
     if brand_filter:
@@ -53,7 +54,13 @@ def list_instruments():
     
     if uuid_filter:
         instruments = [i for i in instruments if uuid_filter.lower() in i.get('uuid', '').lower()]
-    
+
+    if school_level_filter:
+        instruments = [
+            i for i in instruments
+            if current_app.instrument_model.school_level_or_default(i) == school_level_filter
+        ]
+
     return render_template(
         'instruments.html',
         instruments=instruments,
@@ -376,6 +383,22 @@ def backup_instruments():
         detail = current_app.google_sheets.describe_last_error() or 'See logs/errors.log for details.'
         flash(f'✗ Failed to backup to Google Sheets. {detail}', 'error')
 
+    return redirect(url_for('instruments.list_instruments'))
+
+
+@instruments_bp.route('/admin/instruments/set-school-level', methods=['POST'])
+def set_all_high_school():
+    """Backfill every instrument's school_level to High School."""
+    if 'user' not in session:
+        return redirect(url_for('auth.login'))
+
+    count = current_app.instrument_model.set_all_school_level('High School')
+    current_app.audit_logger.log(
+        'SET_ALL_SCHOOL_LEVEL',
+        f"Set school_level='High School' on {count} instrument(s)"
+    )
+    flash(f'Set {count} instrument(s) to High School.', 'success')
+    push_to_sheets_if_enabled('edit')
     return redirect(url_for('instruments.list_instruments'))
 
 
@@ -722,6 +745,8 @@ def _handle_add_instrument():
                     flash(f'Failed to save image "{file.filename}": {str(e)}', 'error')
                     return redirect(url_for('instruments.add_instrument'))
 
+    school_level = 'Middle School' if 'middle_school' in form else 'High School'
+
     current_app.instrument_model.add({
         'brand': brand,
         'instrument_type': instrument_type,
@@ -735,6 +760,7 @@ def _handle_add_instrument():
         'student_id': student_id,
         'notes': notes,
         'images': ';'.join(image_filenames),
+        'school_level': school_level,
     })
 
     # Clear dropdown cache since we added new values
@@ -791,6 +817,7 @@ def _handle_edit_instrument(uuid_code):
         'grad_year': escape_csv_value(request.form.get('grad_year', '').strip(), csv_escape),
         'student_id': escape_csv_value(request.form.get('student_id', '').strip(), csv_escape),
         'notes': escape_csv_value(sanitize_notes(request.form.get('notes', ''), 1000), csv_escape),
+        'school_level': 'Middle School' if 'middle_school' in request.form else 'High School',
     }
 
     current_app.instrument_model.update(target_uuid, updates)

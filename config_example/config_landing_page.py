@@ -119,3 +119,7 @@ LANDING_PAGE_FEATURES = [
 # ============================================
 # Footer text (set to None to hide)
 LANDING_PAGE_FOOTER_TEXT = "© 2024 Instrument Asset Tracking System. All rights reserved."
+
+# Name shown in public footer as "Licensed to <value>".
+# Leave empty to hide the "Licensed to" line entirely.
+FOOTER_LICENSED_TO = ''

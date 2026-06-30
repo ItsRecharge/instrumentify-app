@@ -379,16 +379,17 @@ class StorageManager:
             _drive_concurrency_semaphore.release()
 
     def _fetch_drive_quota(self):
-        """Return (total_gb, used_gb) from Drive, or (None, None) on failure.
+        """Return (total_gb, used_gb, unlimited) from Drive, or (None, None, False) on failure.
 
         Cached for 60s to avoid hammering the Drive API on every dashboard hit.
         Also acquires the shared Drive concurrency slot so a dashboard refresh
         during heavy checkout traffic can't push us past the per-IP rate limit.
+        `unlimited` is True when the Drive API reports no storage cap (Google Workspace unlimited).
         """
         if self._drive_quota_cache is not None:
-            ts, total_gb, used_gb = self._drive_quota_cache
+            ts, total_gb, used_gb, unlimited = self._drive_quota_cache
             if time.time() - ts < 60:
-                return total_gb, used_gb
+                return total_gb, used_gb, unlimited
 
         # Don't hold the dashboard hostage if Drive is saturated — fall back
         # to the cached/configured value rather than queuing.
@@ -396,8 +397,8 @@ class StorageManager:
             self.app.logger.info(
                 "Drive concurrency saturated; skipping live quota fetch this tick"
             )
-            self._drive_quota_cache = (time.time(), None, None)
-            return None, None
+            self._drive_quota_cache = (time.time(), None, None, False)
+            return None, None, False
 
         try:
             drive = self._get_drive()
@@ -405,12 +406,15 @@ class StorageManager:
             # exponential backoff in addition to ours.
             about = drive.about().get(fields='storageQuota').execute(num_retries=2)
             quota = about.get('storageQuota', {}) or {}
-            limit_bytes = int(quota.get('limit', 0))
+            # Google Workspace unlimited accounts omit the 'limit' key or return -1.
+            raw_limit = quota.get('limit')
+            limit_bytes = int(raw_limit) if raw_limit is not None else -1
+            unlimited = limit_bytes < 0
             usage_bytes = int(quota.get('usage', 0))
-            total_gb = round(limit_bytes / (1024 ** 3), 2) if limit_bytes else None
-            used_gb = round(usage_bytes / (1024 ** 3), 2) if limit_bytes else None
-            self._drive_quota_cache = (time.time(), total_gb, used_gb)
-            return total_gb, used_gb
+            total_gb = None if unlimited else round(limit_bytes / (1024 ** 3), 2)
+            used_gb = round(usage_bytes / (1024 ** 3), 2)
+            self._drive_quota_cache = (time.time(), total_gb, used_gb, unlimited)
+            return total_gb, used_gb, unlimited
         except _DRIVE_CONNECTION_ERRORS as e:
             self.app.logger.warning(
                 f"Drive quota fetch failed with connection error ({type(e).__name__}): {e}"
@@ -418,13 +422,13 @@ class StorageManager:
             # Drop the per-thread client so the next attempt rebuilds the
             # underlying TLS connection.
             _local.drive = None
-            self._drive_quota_cache = (time.time(), None, None)
-            return None, None
+            self._drive_quota_cache = (time.time(), None, None, False)
+            return None, None, False
         except Exception as e:
             self.app.logger.warning(f"Could not fetch Drive storage quota: {e}")
             # Cache the failure briefly so we don't retry on every page render
-            self._drive_quota_cache = (time.time(), None, None)
-            return None, None
+            self._drive_quota_cache = (time.time(), None, None, False)
+            return None, None, False
         finally:
             _drive_concurrency_semaphore.release()
 
@@ -439,13 +443,23 @@ class StorageManager:
 
         # Drive usage — ask Drive directly so the dashboard reflects reality.
         # Cached on the instance for 60s to avoid hammering the API.
-        drive_total_gb, drive_used_gb = self._fetch_drive_quota()
-        if drive_total_gb is None:
-            drive_total_gb = self.app.config.get('GOOGLE_DRIVE_STORAGE_LIMIT_GB', 15)
-        if drive_used_gb is None:
-            drive_used_gb = 0
-        drive_free_gb = max(0.0, drive_total_gb - drive_used_gb)
-        drive_percent_used = int((drive_used_gb / drive_total_gb) * 100) if drive_total_gb else 0
+        drive_total_gb, drive_used_gb, drive_unlimited = self._fetch_drive_quota()
+        config_limit = self.app.config.get('GOOGLE_DRIVE_STORAGE_LIMIT_GB', 15)
+        # Config value of 0 means "unlimited" (e.g. Google Workspace).
+        if config_limit == 0:
+            drive_unlimited = True
+        if drive_unlimited:
+            drive_used_gb = drive_used_gb if drive_used_gb is not None else 0
+            drive_total_gb = None
+            drive_free_gb = None
+            drive_percent_used = 0
+        else:
+            if drive_total_gb is None:
+                drive_total_gb = config_limit
+            if drive_used_gb is None:
+                drive_used_gb = 0
+            drive_free_gb = max(0.0, drive_total_gb - drive_used_gb)
+            drive_percent_used = int((drive_used_gb / drive_total_gb) * 100) if drive_total_gb else 0
 
         # File counts
         local_compressed = len([f for f in os.listdir(self.compressed_dir) if os.path.isfile(os.path.join(self.compressed_dir, f))])
@@ -453,7 +467,7 @@ class StorageManager:
         warnings = []
         if free_gb < self.app.config.get('LOCAL_STORAGE_WARNING_THRESHOLD_GB', 5):
             warnings.append('Local storage is running low. Consider cleaning up old thumbnails.')
-        if drive_percent_used >= self.app.config.get('GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT', 80):
+        if not drive_unlimited and drive_percent_used >= self.app.config.get('GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT', 80):
             warnings.append('Google Drive usage is near the configured threshold.')
 
         return {
@@ -462,6 +476,7 @@ class StorageManager:
                 'used_gb': drive_used_gb,
                 'total_gb': drive_total_gb,
                 'free_gb': drive_free_gb,
+                'unlimited': drive_unlimited,
             },
             'local': {
                 'percent_used': percent_used,

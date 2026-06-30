@@ -56,8 +56,11 @@
                 <a href="/admin/settings" class="user-menu-item">
                     <i class="fas fa-cog"></i> Settings
                 </a>
-                <a href="/admin/user-management" class="user-menu-item">
+                <a href="/admin/users" class="user-menu-item">
                     <i class="fas fa-users"></i> Users
+                </a>
+                <a href="/admin/shell" class="user-menu-item">
+                    <i class="fas fa-terminal"></i> Shell
                 </a>
                 {% if config.GOOGLE_SHEETS_ENABLED %}
                 <a href="/backup_to_sheets" class="user-menu-item" onclick="return confirm('Backup all instruments to Google Sheets?');">

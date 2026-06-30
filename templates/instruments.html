@@ -55,6 +55,15 @@
                     <input type="text" class="form-control" id="uuid" name="uuid" placeholder="Scan or enter UUID" value="{{ request.args.get('uuid', '')|e }}">
                 </div>
 
+                <div class="form-group">
+                    <label for="school_level"><i class="fas fa-school"></i> School Level</label>
+                    <select class="form-control" id="school_level" name="school_level">
+                        <option value="">All</option>
+                        <option value="High School" {% if request.args.get('school_level') == 'High School' %}selected{% endif %}>High School</option>
+                        <option value="Middle School" {% if request.args.get('school_level') == 'Middle School' %}selected{% endif %}>Middle School</option>
+                    </select>
+                </div>
+
                 <button type="submit" class="btn btn-primary btn-block">
                     <i class="fas fa-search"></i> Apply Filters
                 </button>
@@ -79,6 +88,9 @@
                         <i class="fas fa-cloud-download-alt"></i> Restore
                     </button>
                 {% endif %}
+                <button type="button" class="btn btn-outline-primary btn-sm" data-toggle="modal" data-target="#setHighSchoolModal" title="Set all instruments to High School">
+                    <i class="fas fa-school"></i> Set all to High School
+                </button>
             </div>
         </div>
 
@@ -99,6 +111,8 @@
                                             {% if instrument.checked_out == 'Yes' %}<i class="fas fa-lock"></i> Checked Out{% else %}<i class="fas fa-check"></i> Available{% endif %}
                                         </span>
                                         <span class="badge badge-info">{{ instrument.condition|e }}</span>
+                                        {% set level = instrument.school_level|default('', true)|trim or 'High School' %}
+                                        <span class="badge {% if level == 'Middle School' %}badge-warning{% else %}badge-primary{% endif %}"><i class="fas fa-school"></i> {{ level }}</span>
                                     </p>
                                     {% if instrument.student_name %}
                                         <p class="card-text"><strong>Checked out to:</strong> {{ instrument.student_name|e }}</p>
@@ -121,6 +135,37 @@
                                         </form>
                                     </div>
                                 </div>
+                            </div>
+                            <button class="btn btn-outline-secondary btn-sm mt-2" type="button" data-toggle="collapse" data-target="#details-{{ loop.index }}" aria-expanded="false">
+                                <i class="fas fa-info-circle"></i> Details
+                            </button>
+                            <div class="collapse mt-2" id="details-{{ loop.index }}">
+                                <dl class="row mb-0 small">
+                                    <dt class="col-sm-3">Serial #</dt><dd class="col-sm-9">{{ instrument.serial_number|e or '—' }}</dd>
+                                    <dt class="col-sm-3">Location</dt><dd class="col-sm-9">{{ instrument.location|e or '—' }}</dd>
+                                    {% if instrument.checked_out == 'Yes' %}
+                                    <dt class="col-sm-3">Student Email</dt><dd class="col-sm-9">{{ instrument.student_email|e or '—' }}</dd>
+                                    <dt class="col-sm-3">Grad Year</dt><dd class="col-sm-9">{{ instrument.grad_year|e or '—' }}</dd>
+                                    <dt class="col-sm-3">Student ID</dt><dd class="col-sm-9">{{ instrument.student_id|e or '—' }}</dd>
+                                    <dt class="col-sm-3">Checkout Term</dt><dd class="col-sm-9">{{ instrument.checkout_term|e or '—' }}</dd>
+                                    <dt class="col-sm-3">Checkout Date</dt><dd class="col-sm-9">{{ instrument.checkout_date|e or '—' }}</dd>
+                                    <dt class="col-sm-3">Due Date</dt><dd class="col-sm-9">{{ instrument.due_date|e or '—' }}</dd>
+                                    {% endif %}
+                                    <dt class="col-sm-3">Notes</dt><dd class="col-sm-9" style="white-space:pre-wrap;">{{ instrument.notes|e or '—' }}</dd>
+                                    <dt class="col-sm-3">Images</dt>
+                                    <dd class="col-sm-9">
+                                        {% set imgs = (instrument.images or '').split(';') | map('trim') | select | list %}
+                                        {% if imgs %}
+                                            {% for image in imgs %}
+                                                {% if '/' not in image and '\\' not in image and '..' not in image %}
+                                                    <a href="{{ url_for('static', filename='uploads/' ~ image) }}" target="_blank" rel="noopener">
+                                                        <img src="{{ url_for('static', filename='uploads/' ~ image) }}" alt="Instrument image" style="height:60px;width:auto;margin:2px;border-radius:4px;">
+                                                    </a>
+                                                {% endif %}
+                                            {% endfor %}
+                                        {% else %}—{% endif %}
+                                    </dd>
+                                </dl>
                             </div>
                         </div>
                     </div>
@@ -164,4 +209,25 @@
     </div>
 </div>
 {% endif %}
+
+<div class="modal fade" id="setHighSchoolModal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fas fa-school"></i> Set All to High School</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <p>This sets the school level of <strong>every</strong> instrument to <strong>High School</strong>, overwriting any existing values (including Middle School tags). Continue?</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                <form method="POST" action="{{ url_for('instruments.set_all_high_school') }}" style="display:inline;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-school"></i> Set All to High School</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}

@@ -60,6 +60,12 @@
                         <label for="signup_code"><i class="fas fa-ticket-alt"></i> Invite Code</label>
                         <input type="text" name="signup_code" id="signup_code" class="form-control" placeholder="Enter your invite code" required>
                         <small class="form-text text-muted">Ask an existing admin to generate an invite code for you. Codes expire after 1 hour.</small>
+                        <script>
+                          (function(){
+                            var p = new URLSearchParams(window.location.search).get('code');
+                            if (p) { var el = document.getElementById('signup_code'); el.value = p; el.readOnly = true; }
+                          })();
+                        </script>
                     </div>
 
                     <button type="submit" class="btn btn-primary btn-block">

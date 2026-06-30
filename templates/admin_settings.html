@@ -435,6 +435,14 @@
                                     <input type="text" class="form-control" id="reminderStages" name="CHECKOUT_REMINDER_STAGES" value="{{ current_settings.CHECKOUT_REMINDER_STAGES }}" placeholder="7,2,0,-3,-7">
                                 </div>
                                 <div class="form-group col-md-6">
+                                    <label for="lateEmailInterval">
+                                        Repeat Late Emails Every (days)
+                                        <span class="info-icon" data-tooltip="After a checkout is overdue, re-send a reminder every N days. Set to 0 to disable recurring late emails.">ⓘ</span>
+                                    </label>
+                                    <input type="number" min="0" class="form-control" id="lateEmailInterval" name="LATE_EMAIL_INTERVAL_DAYS" value="{{ current_settings.LATE_EMAIL_INTERVAL_DAYS }}" placeholder="0">
+                                    <small class="form-text text-muted">0 = disabled. E.g. 2 = email every other day while overdue.</small>
+                                </div>
+                                <div class="form-group col-md-6">
                                     <label>
                                         Check-In Focus Graduation Year
                                         <span class="info-icon" data-tooltip="Auto-derived from today's date and the school year boundaries above. Advances when the school year rolls over.">ⓘ</span>
@@ -485,6 +493,11 @@
                                 <div class="form-group">
                                     <label for="maxHeight">Max Height</label>
                                     <input type="number" min="200" class="form-control" id="maxHeight" name="LOCAL_COMPRESSION_MAX_HEIGHT" value="{{ current_settings.LOCAL_COMPRESSION_MAX_HEIGHT }}">
+                                </div>
+                                <div class="form-group">
+                                    <label for="driveLimitGb">Drive Limit (GB)</label>
+                                    <input type="number" min="0" class="form-control" id="driveLimitGb" name="GOOGLE_DRIVE_STORAGE_LIMIT_GB" value="{{ current_settings.GOOGLE_DRIVE_STORAGE_LIMIT_GB }}">
+                                    <small class="form-text text-muted">Set to <strong>0</strong> for Unlimited (e.g. Google Workspace)</small>
                                 </div>
                                 <div class="form-group">
                                     <label for="driveWarn">Drive Warn %</label>
@@ -732,6 +745,15 @@
                                 </label>
                                 <input type="text" class="form-control" id="appName" name="APP_NAME"
                                        value="{{ current_settings.APP_NAME or '' }}" maxlength="100" placeholder="e.g. Bansal Music Dept">
+                            </div>
+                            <div class="form-group">
+                                <label for="footerLicensedTo">
+                                    Footer "Licensed To"
+                                    <span class="info-icon" data-tooltip="Name shown in the public footer as 'Licensed to …'. Leave blank to hide the line. Separate from the app/nav name.">ⓘ</span>
+                                </label>
+                                <input type="text" class="form-control" id="footerLicensedTo" name="FOOTER_LICENSED_TO"
+                                       value="{{ current_settings.FOOTER_LICENSED_TO or '' }}" maxlength="150"
+                                       placeholder="e.g. Westfield High School Music Dept">
                             </div>
                             <div class="form-group">
                                 <label for="landingPageTitle">

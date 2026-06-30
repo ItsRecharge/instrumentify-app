@@ -120,12 +120,24 @@
                     <div class="col-md-6 mb-3">
                         <div class="storage-info-box">
                             <h6><i class="fab fa-google-drive"></i> Google Drive</h6>
+                            {% if storage_info.drive.unlimited %}
+                            <div class="d-flex align-items-center mb-2" style="height: 25px;">
+                                <span class="badge bg-success me-2">Unlimited</span>
+                                <small class="text-muted">No storage cap on this account</small>
+                            </div>
+                            <div class="storage-details">
+                                <small>
+                                    <strong>Used:</strong> {{ storage_info.drive.used_gb }} GB / Unlimited<br>
+                                    <strong>Cloud Files:</strong> {{ storage_info.file_counts.cloud_references }} references
+                                </small>
+                            </div>
+                            {% else %}
                             <div class="progress mb-2" style="height: 25px;">
-                                <div class="progress-bar {% if storage_info.drive.percent_used >= 90 %}bg-danger{% elif storage_info.drive.percent_used >= 80 %}bg-warning{% else %}bg-success{% endif %}" 
-                                     role="progressbar" 
+                                <div class="progress-bar {% if storage_info.drive.percent_used >= 90 %}bg-danger{% elif storage_info.drive.percent_used >= 80 %}bg-warning{% else %}bg-success{% endif %}"
+                                     role="progressbar"
                                      style="width: {{ storage_info.drive.percent_used }}%"
-                                     aria-valuenow="{{ storage_info.drive.percent_used }}" 
-                                     aria-valuemin="0" 
+                                     aria-valuenow="{{ storage_info.drive.percent_used }}"
+                                     aria-valuemin="0"
                                      aria-valuemax="100">
                                     {{ storage_info.drive.percent_used }}%
                                 </div>
@@ -137,6 +149,7 @@
                                     <strong>Cloud Files:</strong> {{ storage_info.file_counts.cloud_references }} references
                                 </small>
                             </div>
+                            {% endif %}
                         </div>
                     </div>
                     

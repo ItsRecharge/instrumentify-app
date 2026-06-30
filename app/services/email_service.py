@@ -103,7 +103,18 @@ class EmailService:
         if last_exc:
             raise last_exc
         return False
-    
+
+    def _send_plain(self, recipient_email, subject, body):
+        """Send a plain-text email. Raises on failure."""
+        if not self.config.get('EMAIL_ENABLED'):
+            raise RuntimeError('Email is not enabled')
+        msg = MIMEMultipart('alternative')
+        msg['Subject'] = subject
+        msg['From'] = self.address
+        msg['To'] = recipient_email
+        msg.attach(MIMEText(body, 'plain'))
+        self._send_message_with_retry(msg)
+
     def _get_admin_email_html(self, student_name, student_id, grad_year, checkout_term, 
                               instrument_brand, instrument_type, uuid):
         """Generate HTML email content for admin notifications."""

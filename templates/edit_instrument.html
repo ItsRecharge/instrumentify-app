@@ -76,6 +76,11 @@
         <small class="form-text text-muted">Maximum 1000 characters</small>
     </div>
 
+    <div class="form-group form-check">
+        <input type="checkbox" class="form-check-input" id="middle_school" name="middle_school" {% if instrument.school_level == 'Middle School' %}checked{% endif %}>
+        <label class="form-check-label" for="middle_school">Middle School instrument (leave unchecked for High School)</label>
+    </div>
+
     <button type="submit" class="btn btn-success">Save Changes</button>
     <a href="{{ url_for('instruments.list_instruments') }}" class="btn btn-secondary">Cancel</a>
 </form>

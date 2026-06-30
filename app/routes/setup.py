@@ -8,7 +8,7 @@ import bcrypt
 from pathlib import Path
 
 from flask import (Blueprint, request, redirect, url_for, session,
-                   render_template, jsonify, current_app)
+                   render_template, jsonify, current_app, flash)
 from werkzeug.utils import secure_filename
 
 setup_bp = Blueprint('setup', __name__, url_prefix='/setup')
@@ -133,7 +133,9 @@ def finish():
         os.remove(_progress_path())
     except OSError:
         pass
-    return jsonify({'ok': True, 'redirect': url_for('admin.dashboard')})
+    flash('Setup complete! Sign in with your new admin credentials.', 'success')
+    session.clear()
+    return jsonify({'ok': True, 'redirect': url_for('auth.login')})
 
 
 @setup_bp.route('/upload-credentials', methods=['POST'])
@@ -462,6 +464,7 @@ def _handle_step_4(data):
             landing_page_show_stats=_coerce_bool(data.get('landing_page_show_stats'), True),
             landing_page_show_features=_coerce_bool(data.get('landing_page_show_features'), True),
             landing_page_footer_text=data.get('landing_page_footer_text', '').strip(),
+            footer_licensed_to=data.get('footer_licensed_to', '').strip(),
         )
     except ConfigWriteError as e:
         return {'_': str(e)}

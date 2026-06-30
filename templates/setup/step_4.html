@@ -31,6 +31,16 @@
              placeholder="© 2025 Your School. All rights reserved.">
     </div>
 
+    <div class="field-group">
+      <label class="field-label" for="footer_licensed_to">
+        Licensed To
+        <span class="info-icon" data-tooltip="Shown in the public footer as 'Licensed to …'. Leave blank to hide.">ⓘ</span>
+      </label>
+      <input type="text" id="footer_licensed_to" name="footer_licensed_to" class="field-input"
+             value="{{ config.get('FOOTER_LICENSED_TO', '') }}"
+             placeholder="e.g. Westfield High School Music Dept">
+    </div>
+
     <div class="field-divider"></div>
 
     <div class="toggle-row">

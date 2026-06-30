@@ -13,9 +13,15 @@ class InstrumentModel:
     FIELDNAMES = [
         'brand', 'instrument_type', 'serial_number', 'uuid', 'condition',
         'checked_out', 'location', 'student_name', 'student_email', 'grad_year', 'student_id',
-        'checkout_term', 'checkout_date', 'due_date', 'notes', 'images'
+        'checkout_term', 'checkout_date', 'due_date', 'notes', 'images', 'school_level'
     ]
-    
+
+    @staticmethod
+    def school_level_or_default(instrument):
+        """Return the instrument's school level, treating blank/missing as 'High School'."""
+        value = (instrument.get('school_level') or '').strip()
+        return value if value else 'High School'
+
     def __init__(self, csv_file, config):
         self.csv_file = csv_file
         self.config = config
@@ -256,7 +262,19 @@ class InstrumentModel:
                 self._invalidate_cache()
 
             return count
-    
+
+    def set_all_school_level(self, value):
+        """Set school_level on every instrument. Returns the number of rows changed."""
+        with locked_file_path(self.csv_file):
+            instruments = self.get_all(use_cache=False)
+            for instrument in instruments:
+                instrument['school_level'] = value
+            count = len(instruments)
+            if count > 0:
+                self._write_all(instruments)
+                self._invalidate_cache()
+            return count
+
     def _write_all(self, instruments):
         """Write all instruments back to CSV."""
         atomic_write_csv(self.csv_file, self.FIELDNAMES, instruments)

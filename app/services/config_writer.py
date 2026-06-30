@@ -163,7 +163,7 @@ def write_config_landing(landing_page_enabled, public_catalog_enabled, features_
                           navbar_use_logo, navbar_logo_path, navbar_logo_height,
                           favicon_path, landing_page_title, landing_page_subtitle,
                           landing_page_show_stats, landing_page_show_features,
-                          landing_page_footer_text):
+                          landing_page_footer_text, footer_licensed_to=''):
     """Write branding/landing settings to config_landing_page.py."""
     content = _read('config_landing_page.py')
     content = _replace_value(content, 'LANDING_PAGE_ENABLED', landing_page_enabled)
@@ -178,4 +178,5 @@ def write_config_landing(landing_page_enabled, public_catalog_enabled, features_
     content = _replace_value(content, 'LANDING_PAGE_SHOW_STATS', landing_page_show_stats)
     content = _replace_value(content, 'LANDING_PAGE_SHOW_FEATURES', landing_page_show_features)
     content = _replace_value(content, 'LANDING_PAGE_FOOTER_TEXT', landing_page_footer_text)
+    content = _replace_value(content, 'FOOTER_LICENSED_TO', footer_licensed_to)
     _write('config_landing_page.py', content)

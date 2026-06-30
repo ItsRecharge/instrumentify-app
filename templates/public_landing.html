@@ -123,8 +123,8 @@
 
     <footer class="public-footer py-4 text-center">
         <div class="container">
-            <p class="mb-0">&copy; 2026 Neel Bansal. All rights reserved.</p>
-            <p class="mb-1 mt-2">Licensed to {{ config.APP_NAME }}</p>
+            <p class="mb-0">&copy; {{ now.year }} Neel Bansal.</p>
+            {% if config.FOOTER_LICENSED_TO %}<p class="mb-1 mt-2">Licensed to {{ config.FOOTER_LICENSED_TO }}</p>{% endif %}
             <p class="mb-0 mt-2">
                 <a href="/login"><i class="fas fa-lock"></i> Admin Portal</a>
                 {% if config.PUBLIC_CATALOG_ENABLED %}

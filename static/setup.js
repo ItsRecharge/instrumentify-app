@@ -261,7 +261,7 @@
     overlay.innerHTML =
       '<div class="success-check"><i class="fas fa-check"></i></div>' +
       '<div class="success-title">Welcome to ' + appName + '</div>' +
-      '<div class="success-subtitle">Your system is ready. Taking you to the dashboard…</div>';
+      '<div class="success-subtitle">Your system is ready. Please sign in to continue.</div>';
     requestAnimationFrame(function () { overlay.classList.add('visible'); });
   }
 
