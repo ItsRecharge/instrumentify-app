@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instrument Asset Tracking — Documentation</title>
+<meta name="description" content="Documentation for the Instrument Asset Tracking System: a Flask app for music-school inventory, checkouts, and student requests. Startup guide, screenshots, FAQ, and debugging.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%BA%3C/text%3E%3C/svg%3E">
+<style>
+:root{
+  --mist:#F4F6F7; --white:#FFFFFF; --ink:#122A33; --dim:#54707C;
+  --teal:#155E6E; --teal-deep:#0E4450; --teal-wash:#E3EEF1; --brass:#C77B3F; --brass-deep:#A05E29;
+  --edge:#DCE4E8; --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+body{background:var(--mist);color:var(--ink);font:16px/1.65 "Inter",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,h4{font-family:"Archivo",sans-serif;line-height:1.15;letter-spacing:-.01em}
+a{color:var(--teal)}
+img{max-width:100%;height:auto;display:block}
+code{font-family:var(--mono);font-size:.84em;background:var(--teal-wash);border:1px solid var(--edge);border-radius:4px;padding:.1em .35em;color:#0E4450}
+pre{background:#0F2830;color:#D9E7EC;border-radius:10px;padding:1rem 1.25rem;overflow-x:auto;margin:1rem 0;font-size:.85rem;line-height:1.6}
+pre code{background:none;border:none;padding:0;font-size:1em;color:inherit}
+.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+
+/* asset-tag divider */
+.tagdiv{display:flex;align-items:center;justify-content:center;gap:.8rem;height:64px;color:var(--dim)}
+.tagdiv::before,.tagdiv::after{content:"";height:1px;width:min(200px,26vw);background:var(--edge)}
+.tagdiv .tag{font-family:var(--mono);font-size:.66rem;letter-spacing:.18em;color:var(--brass);border:1.5px dashed var(--brass);border-radius:6px;padding:.35rem .8rem;position:relative}
+.tagdiv .tag::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--mist);border:1.5px solid var(--brass);position:absolute;left:-4px;top:50%;transform:translate(-50%,-50%)}
+
+/* nav */
+nav{position:sticky;top:0;z-index:50;background:rgba(244,246,247,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--edge)}
+nav .wrap{display:flex;align-items:center;gap:1.4rem;height:60px}
+.brand{font-family:"Archivo",sans-serif;font-weight:800;font-size:1rem;color:var(--ink);text-decoration:none;white-space:nowrap}
+.brand span{color:var(--brass)}
+nav ul{display:flex;gap:1.15rem;list-style:none;margin-left:auto;overflow-x:auto;min-width:0}
+nav ul a{color:var(--dim);text-decoration:none;font-size:.85rem;font-weight:600;white-space:nowrap;padding:.35rem 0;border-bottom:2px solid transparent}
+nav ul a:hover{color:var(--teal);border-bottom-color:var(--brass)}
+
+/* hero */
+header{background:linear-gradient(165deg,var(--teal) 0%,var(--teal-deep) 85%);color:#fff}
+.hero{padding:4.4rem 0 5.6rem;position:relative}
+.badge{display:inline-block;font-family:var(--mono);font-size:.7rem;letter-spacing:.16em;text-transform:uppercase;color:#CFE3E9;border:1px solid rgba(255,255,255,.3);border-radius:6px;padding:.34rem .9rem;background:rgba(255,255,255,.07)}
+.hero h1{font-size:clamp(2.3rem,5.6vw,3.8rem);font-weight:800;margin:1.1rem 0 .7rem;max-width:800px;color:#fff}
+.hero h1 em{font-style:normal;color:#EFB07C}
+.hero .tagline{max-width:640px;color:#BFD8DF;font-size:1.06rem}
+.cta-row{display:flex;gap:.9rem;flex-wrap:wrap;margin-top:1.8rem}
+.btn{display:inline-flex;align-items:center;gap:.5rem;text-decoration:none;font-family:"Archivo",sans-serif;font-weight:700;font-size:.9rem;border-radius:8px;padding:.75rem 1.5rem;cursor:pointer;transition:transform .15s ease,filter .15s ease}
+.btn:hover{transform:translateY(-1px);filter:brightness(1.06)}
+.btn-primary{background:var(--brass);color:#fff}
+.btn-ghost{background:transparent;color:#fff;border:1.5px solid rgba(255,255,255,.45)}
+.hero-shot{max-width:960px;margin:2.8rem auto -7rem;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,.2);box-shadow:0 30px 80px rgba(7,26,32,.5);position:relative;z-index:2}
+.hero-shot img{width:100%}
+.hero-spacer{height:8rem}
+
+/* sections */
+section{padding:4.2rem 0}
+.sec-head{max-width:680px;margin-bottom:2.2rem}
+.kicker{font-family:var(--mono);font-size:.7rem;letter-spacing:.22em;text-transform:uppercase;color:var(--brass);font-weight:600}
+.sec-head h2{font-size:clamp(1.7rem,3.4vw,2.4rem);font-weight:700;margin:.4rem 0 .55rem}
+.sec-head p{color:var(--dim)}
+.alt{background:var(--white);border-top:1px solid var(--edge);border-bottom:1px solid var(--edge)}
+
+/* features */
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1.1rem}
+.card{background:var(--white);border:1px solid var(--edge);border-radius:10px;padding:1.35rem 1.4rem;min-width:0;border-top:3px solid var(--teal)}
+.alt .card{background:var(--mist)}
+.card:nth-child(even){border-top-color:var(--brass)}
+.card h3{font-size:1rem;margin-bottom:.45rem}
+.card p{font-size:.9rem;color:var(--dim)}
+
+/* gallery */
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1.2rem}
+figure.shot{background:var(--white);border:1px solid var(--edge);border-radius:10px;overflow:hidden;min-width:0}
+figure.shot img{width:100%;aspect-ratio:1440/900;object-fit:cover;object-position:top;border-bottom:1px solid var(--edge)}
+figure.shot figcaption{padding:.8rem 1rem;font-size:.83rem;color:var(--dim)}
+figure.shot figcaption strong{color:var(--ink);display:block;font-size:.88rem}
+
+/* steps */
+.steps{display:grid;gap:1rem;max-width:840px}
+.step{background:var(--white);border:1px solid var(--edge);border-radius:10px;padding:1.3rem 1.4rem 1.3rem 4.4rem;position:relative;min-width:0}
+.step .n{position:absolute;left:1.15rem;top:1.25rem;width:2.05rem;height:2.05rem;border-radius:6px;background:var(--teal);color:#fff;font-family:"Archivo",sans-serif;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:.9rem}
+.step h3{font-size:1rem;margin-bottom:.4rem}
+.step p{font-size:.92rem;color:var(--dim)}
+.step pre{margin:.7rem 0 0}
+
+/* docs */
+.doc-cols{display:grid;grid-template-columns:1fr 1fr;gap:2.4rem}
+@media(max-width:840px){.doc-cols{grid-template-columns:1fr}}
+.doc-block{min-width:0}
+.doc-block h3{font-size:1.02rem;margin:1.7rem 0 .6rem;color:var(--teal-deep)}
+.doc-block h3:first-child{margin-top:0}
+.doc-block p,.doc-block li{font-size:.93rem;color:var(--dim)}
+.doc-block ul{padding-left:1.2rem;display:grid;gap:.4rem}
+.doc-block li strong,.doc-block p strong{color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:.87rem;margin:.8rem 0}
+th{text-align:left;font-family:var(--mono);font-size:.68rem;text-transform:uppercase;letter-spacing:.1em;color:var(--brass);border-bottom:2px solid var(--edge);padding:.5rem .6rem}
+td{border-bottom:1px solid var(--edge);padding:.5rem .6rem;color:var(--dim);vertical-align:top}
+.table-scroll{overflow-x:auto}
+
+/* FAQ / debug */
+details{background:var(--white);border:1px solid var(--edge);border-radius:10px;margin-bottom:.7rem;overflow:hidden}
+.alt details{background:var(--mist)}
+summary{cursor:pointer;padding:1rem 1.25rem;font-weight:600;font-size:.95rem;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:1rem}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-family:"Archivo",sans-serif;font-size:1.25rem;color:var(--brass);flex-shrink:0}
+details[open] summary::after{content:"–"}
+details .body{padding:0 1.25rem 1.1rem;font-size:.92rem;color:var(--dim)}
+details .body p{margin-bottom:.6rem}
+details .body p:last-child{margin-bottom:0}
+.debug summary{font-family:var(--mono);font-size:.84rem;font-weight:500}
+.debug summary .sym{color:#C0392B;font-weight:700}
+.fix-label{display:inline-block;font-family:var(--mono);font-size:.66rem;letter-spacing:.16em;text-transform:uppercase;color:#fff;background:var(--teal);border-radius:4px;padding:.15rem .5rem;margin:.2rem 0 .4rem}
+
+footer{background:var(--teal-deep);color:#BFD8DF;padding:2.5rem 0;text-align:center;font-size:.85rem}
+footer a{color:#fff}
+:focus-visible{outline:3px solid var(--brass);outline-offset:2px;border-radius:4px}
+
+/* click-to-zoom lightbox */
+.shots{grid-template-columns:repeat(auto-fit,minmax(min(480px,100%),1fr))}
+figure.shot img,.hero-shot img{cursor:zoom-in}
+.lightbox{position:fixed;inset:0;z-index:200;background:rgba(6,8,12,.94);display:flex;align-items:center;justify-content:center;padding:2vh 2vw;cursor:zoom-out}
+.lightbox[hidden]{display:none}
+.lightbox img{max-width:96vw;max-height:96vh;width:auto;height:auto;aspect-ratio:auto;object-fit:contain;border-radius:6px;box-shadow:0 20px 80px rgba(0,0,0,.7);cursor:zoom-out}
+.lightbox .hint{position:fixed;bottom:1.2rem;left:50%;transform:translateX(-50%);color:#B9C2CF;font:500 .78rem/1 system-ui,sans-serif;letter-spacing:.06em;background:rgba(0,0,0,.45);padding:.45rem .9rem;border-radius:999px}
+</style>
+</head>
+<body>
+
+<nav aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="#top">Instrument <span>Asset</span> Tracking</a>
+    <ul>
+      <li><a href="#screens">Screenshots</a></li>
+      <li><a href="#start">Startup guide</a></li>
+      <li><a href="#docs">Documentation</a></li>
+      <li><a href="#faq">FAQ</a></li>
+      <li><a href="#debug">Debugging</a></li>
+      <li><a href="https://github.com/ItsRecharge/Instrument-Asset-Tracking">GitHub</a></li>
+    </ul>
+  </div>
+</nav>
+
+<header id="top">
+  <div class="wrap hero">
+    <span class="badge">Flask · CSV-backed · Google Sheets & Drive · Docker / TrueNAS ready</span>
+    <h1>Every instrument. Every checkout. <em>Accounted for.</em></h1>
+    <p class="tagline">A music-school inventory system: track instruments with photos and condition history,
+    process student checkout requests from Google Forms, back everything up to Google Sheets, and send
+    beautiful email notifications — with a five-step setup wizard to get you running.</p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="demo/">Try the interactive demo</a>
+      <a class="btn btn-ghost" href="#start">Set it up</a>
+      <a class="btn btn-ghost" href="https://github.com/ItsRecharge/Instrument-Asset-Tracking">View source on GitHub</a>
+    </div>
+    <div class="hero-shot">
+      <img src="img/instruments.png" alt="Admin instruments list showing seeded inventory with availability, condition, and school-level badges, filters sidebar, and history/edit actions" width="1440" height="900" fetchpriority="high">
+    </div>
+  </div>
+</header>
+<div class="hero-spacer"></div>
+
+<section id="overview">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="kicker">Inventory Nº 001 · What it does</span>
+      <h2>Built for the band room, not the server room</h2>
+      <p>CSV files as the source of truth, Google Sheets as the backup, and toggles for every feature — it runs on a laptop, a school server, or a TrueNAS box.</p>
+    </div>
+    <div class="grid3">
+      <div class="card"><h3>Instrument management</h3><p>Add, edit, search, and filter by UUID/barcode, brand, type, condition, availability, and school level — with multiple photos per instrument and auto-saving notes.</p></div>
+      <div class="card"><h3>Checkout workflow</h3><p>Students request via Google Forms (with 3–5 condition photos); admins approve or deny with override warnings, and every action lands in a timestamped audit history.</p></div>
+      <div class="card"><h3>Intelligent storage</h3><p>A decision engine splits images between Google Drive (recent, full-res) and local storage (older, compressed to 1920×1080 JPEG) — with HEIC support for iPhone uploads and automatic cleanup thresholds.</p></div>
+      <div class="card"><h3>Google Sheets backup</h3><p>Real-time on-edit, timed, or manual backups of the whole inventory — plus restore, so a spreadsheet is always your recovery plan.</p></div>
+      <div class="card"><h3>Email notifications</h3><p>HTML admin alerts for new requests and automatic approval/denial emails to students, via a Gmail app password. Per-request or daily-summary modes.</p></div>
+      <div class="card"><h3>Security, all toggleable</h3><p>Rate limiting, strong-password rules, CSRF, XSS input sanitization, CSV-injection protection, MIME-checked uploads, and hardened session cookies — each independently switchable in config.</p></div>
+    </div>
+  </div>
+</section>
+
+<div class="tagdiv" role="presentation"><span class="tag">ASSET Nº 002 — SCREENSHOTS</span></div>
+
+<section id="screens" class="alt">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="kicker">Screenshots</span>
+      <h2>From public catalog to admin panel</h2>
+      <p>Captured from the app running locally after completing the setup wizard, with a seeded demo inventory.</p>
+    </div>
+    <div class="shots">
+      <figure class="shot"><img loading="lazy" src="img/setup.png" alt="Five-step first-run setup wizard, essentials step" width="1440" height="900"><figcaption><strong>Setup wizard</strong>Five guided steps: essentials, policies, integrations, review, finish.</figcaption></figure>
+      <figure class="shot"><img loading="lazy" src="img/landing.png" alt="Public landing page with live inventory statistics" width="1440" height="900"><figcaption><strong>Public landing page</strong>Live stats and feature highlights; fully customizable or disableable.</figcaption></figure>
+      <figure class="shot"><img loading="lazy" src="img/catalog.png" alt="Public instrument catalog" width="1440" height="900"><figcaption><strong>Public catalog</strong>Students browse available instruments without logging in.</figcaption></figure>
+      <figure class="shot"><img loading="lazy" src="img/features.png" alt="Features page" width="1440" height="900"><figcaption><strong>Features page</strong>A public showcase of what the system does.</figcaption></figure>
+      <figure class="shot"><img loading="lazy" src="img/login.png" alt="Admin login page" width="1440" height="900"><figcaption><strong>Admin login</strong>Rate-limited, with an optional 30-day session.</figcaption></figure>
+      <figure class="shot"><img loading="lazy" src="img/admin.png" alt="Admin dashboard" width="1440" height="900"><figcaption><strong>Admin dashboard</strong>Inventory pulse: totals, checkouts, requests, storage metrics.</figcaption></figure>
+      <figure class="shot"><img loading="lazy" src="img/instruments.png" alt="Instruments list with filters and badges" width="1440" height="900"><figcaption><strong>Instruments list</strong>Filters, availability/condition badges, history and edit per instrument.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="kicker">Startup guide</span>
+      <h2>From zero to tracked inventory</h2>
+      <p>Prerequisites: <strong>Python 3.11+</strong> and pip — or just Docker.</p>
+    </div>
+    <div class="steps">
+      <div class="step"><span class="n">1</span>
+        <h3>Clone, venv, install</h3>
+        <pre><code>git clone https://github.com/ItsRecharge/Instrument-Asset-Tracking
+cd Instrument-Asset-Tracking
+python3.11 -m venv venv
+source venv/bin/activate      # Windows: venv\Scripts\activate
+pip install -r requirements.txt</code></pre>
+      </div>
+      <div class="step"><span class="n">2</span>
+        <h3>Copy the example config</h3>
+        <p>The app reads a modular <code>config/</code> folder (gitignored — it will hold your secrets). The example folder ships with recommended defaults.</p>
+        <pre><code>cp -r config_example config</code></pre>
+      </div>
+      <div class="step"><span class="n">3</span>
+        <h3>Run it and walk the setup wizard</h3>
+        <pre><code>python app.py     # serves on the configured port</code></pre>
+        <p>Log in with the example admin credentials from <code>config/config.py</code> and the app routes you into a <strong>five-step wizard</strong>: app identity + real admin credentials (it refuses the default email), school-year policies, integrations (email / Sheets — both skippable), review, done. It writes your <code>config/</code> for you.</p>
+      </div>
+      <div class="step"><span class="n">4</span>
+        <h3>Start using it</h3>
+        <p>Add instruments (photos included), generate signup codes for other staff from the account dropdown, and share the public catalog link with students. Optional integrations can be enabled any time in <code>config/config_integrations.py</code>.</p>
+      </div>
+      <div class="step"><span class="n">5</span>
+        <h3>Or run the container</h3>
+        <pre><code>docker run --rm -p 5000:5000 \
+  -v /path/to/data:/app/data \
+  -v /path/to/logs:/app/logs \
+  -v /path/to/uploads:/app/static/uploads \
+  -v /path/to/config:/app/config \
+  -v /path/to/google_ServiceAccount:/app/google_ServiceAccount \
+  ghcr.io/itsrecharge/instrument-asset-tracking:v1.0.1</code></pre>
+        <p>On TrueNAS SCALE: repository <code>ghcr.io/itsrecharge/instrument-asset-tracking</code>, container port 5000, and mount the five volumes above.</p>
+      </div>
+      <div class="step"><span class="n">6</span>
+        <h3>Production serving</h3>
+        <pre><code>pip install gunicorn
+gunicorn -w 4 -b 0.0.0.0:5000 app:app</code></pre>
+        <p>Keep <code>DEBUG = False</code>, enable all security toggles, and put HTTPS in front. See <code>DOCUMENTATION.md</code> in the repo for the full production guide.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="tagdiv" role="presentation"><span class="tag">ASSET Nº 003 — SYSTEM DOCS</span></div>
+
+<section id="docs" class="alt">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="kicker">Full documentation</span>
+      <h2>How the system is put together</h2>
+    </div>
+    <div class="doc-cols">
+      <div class="doc-block">
+        <h3>Architecture</h3>
+        <pre><code>app.py                    Flask entrypoint
+app/
+  models/                 user, instrument,
+                          checkout (CSV-backed)
+  routes/                 auth, admin, api,
+                          checkout, instruments,
+                          setup (the wizard)
+  services/               email_service,
+                          google_sheets, audit,
+                          storage_manager
+  utils/                  security, helpers
+config/                   YOUR settings (gitignored)
+config_example/           template to copy
+data/                     CSV source of truth
+static/uploads/           instrument images
+templates/                Jinja2 pages</code></pre>
+
+        <h3>The modular config</h3>
+        <div class="table-scroll">
+        <table>
+          <tr><th>Module</th><th>Owns</th></tr>
+          <tr><td><code>config.py</code></td><td>SECRET_KEY, admin credentials, app name, DEBUG</td></tr>
+          <tr><td><code>config_server.py</code></td><td>Upload paths, CSV locations, signup-code expiry, school year</td></tr>
+          <tr><td><code>config_security.py</code></td><td>Rate limiting, password rules, CSRF, upload checks, cookies</td></tr>
+          <tr><td><code>config_integrations.py</code></td><td>Google Sheets, email/SMTP, storage management, auto-refresh</td></tr>
+          <tr><td><code>config_landing_page.py</code></td><td>Public pages toggles, hero text, feature cards, logo, favicon</td></tr>
+        </table>
+        </div>
+
+        <h3>Data model</h3>
+        <p>Plain CSV files in <code>data/</code>: <code>instruments.csv</code> (brand, type, serial, UUID, condition, checkout state, student, dates, notes, images, school level), <code>users.csv</code>, <code>checkout_history.csv</code> (full audit trail incl. image locations), <code>checkout_requests.csv</code>, and <code>signup_codes.csv</code>. Human-readable, trivially backed up, and restorable from Google Sheets.</p>
+
+        <h3>Google Forms checkout flow</h3>
+        <ul>
+          <li>Students submit a form: instrument UUID, name, email, student ID, grad year, term, and 3–5 condition photos (or a video)</li>
+          <li>Uploads land in the form owner's Drive; links flow into the linked spreadsheet</li>
+          <li>A background refresher pulls new requests every ~30s so the admin queue stays current</li>
+          <li>Approval/denial emails the student automatically and writes history with images</li>
+        </ul>
+      </div>
+
+      <div class="doc-block">
+        <h3>Intelligent storage management</h3>
+        <p>The storage manager balances a 15&nbsp;GB Drive quota against local disk:</p>
+        <ul>
+          <li><strong>Recent images (&lt;1 year)</strong> stay full-resolution on Drive</li>
+          <li><strong>Older images</strong> are downloaded, compressed (1920×1080, 85% JPEG), and served locally — 50–70% smaller</li>
+          <li><strong>Emergency mode</strong> forces everything local past 90% Drive usage; a minimum 6-month retention always applies</li>
+          <li><strong>Smart caching</strong>: first view downloads and compresses, every later view is a local hit</li>
+          <li><strong>HEIC/HEIF</strong> iPhone photos handled via pillow-heif</li>
+          <li>Admin dashboard shows both storage pools with color-coded warnings</li>
+        </ul>
+
+        <h3>Security model</h3>
+        <div class="table-scroll">
+        <table>
+          <tr><th>Protection</th><th>Detail</th></tr>
+          <tr><td>Rate limiting</td><td>5 attempts / 5 min on login (brute-force guard)</td></tr>
+          <tr><td>Passwords</td><td>8+ chars with upper/lower/number, enforced complexity</td></tr>
+          <tr><td>CSRF</td><td>Token required on every state-changing request</td></tr>
+          <tr><td>XSS / CSV injection</td><td>Input sanitization in templates; safe CSV exports</td></tr>
+          <tr><td>Uploads</td><td>MIME validation + size limits</td></tr>
+          <tr><td>Sessions</td><td>HttpOnly, Secure, SameSite cookies</td></tr>
+        </table>
+        </div>
+        <p>Every protection is individually toggleable in <code>config_security.py</code> — useful for debugging, dangerous to leave off in production.</p>
+
+        <h3>Never commit these</h3>
+        <ul>
+          <li><code>config/</code> — contains your SECRET_KEY and admin credentials</li>
+          <li><code>google_ServiceAccount/</code> — Google service-account JSON</li>
+          <li><code>data/*.csv</code> and <code>logs/</code> — student data and potentially sensitive traces</li>
+        </ul>
+        <p>All are already in <code>.gitignore</code>; the committed <code>config_example/</code> is the shareable template.</p>
+
+        <h3>Background jobs</h3>
+        <p>Scheduled timers (Sheets backup, checkout/renewal refresh, return reminders, admin daily summary) start once per deployment behind a file lock, so multi-worker Gunicorn runs don't double-send. Disable them entirely with <code>BACKGROUND_JOBS_ENABLED = False</code>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="kicker">FAQ</span>
+      <h2>Frequently asked questions</h2>
+    </div>
+    <details>
+      <summary>Why CSV files instead of a database?</summary>
+      <div class="body"><p>A school music department's inventory is hundreds of rows, not millions. CSVs are human-readable, editable in a pinch, backed up to Google Sheets in real time, and restorable from that same sheet — no database server to maintain on school hardware.</p></div>
+    </details>
+    <details>
+      <summary>How do other staff members get accounts?</summary>
+      <div class="body"><p>There's no open signup. An admin generates a signup code (account dropdown → "Generate Sign-Up Code") with an expiry; the new user redeems it to create their account.</p></div>
+    </details>
+    <details>
+      <summary>Can students use it without accounts?</summary>
+      <div class="body"><p>Yes — that's the design. Students browse the public catalog (no login) and submit checkout requests through a Google Form, photos included. Only staff log in. Public pages can be disabled entirely for an admin-only deployment.</p></div>
+    </details>
+    <details>
+      <summary>What happens when Google Drive fills up?</summary>
+      <div class="body"><p>The storage manager watches actual Drive usage via the API. As it approaches your configured thresholds it compresses older images to local storage, warns on the dashboard, and past 90% it can auto-clean old cloud copies (never touching anything younger than the 6-month retention floor).</p></div>
+    </details>
+    <details>
+      <summary>Do I need the Google integrations at all?</summary>
+      <div class="body"><p>No. Sheets backup, Forms intake, Drive storage, and email are all optional and individually toggleable. The core inventory + manual checkout flow works with zero external services.</p></div>
+    </details>
+    <details>
+      <summary>Why does the setup wizard reject my admin email?</summary>
+      <div class="body"><p>It refuses <code>admin@example.com</code> on purpose — that's the published example credential, and shipping it would mean a known login on your live system. Use a real address.</p></div>
+    </details>
+    <details>
+      <summary>Is there a hosted/container version?</summary>
+      <div class="body"><p>Yes: <code>ghcr.io/itsrecharge/instrument-asset-tracking</code>. Mount <code>data/</code>, <code>logs/</code>, <code>static/uploads/</code>, <code>config/</code>, and <code>google_ServiceAccount/</code> as volumes so state survives image updates. TrueNAS SCALE instructions are in the README.</p></div>
+    </details>
+  </div>
+</section>
+
+<section id="debug" class="alt debug">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="kicker">Debugging</span>
+      <h2>Repair bench</h2>
+      <p>Field-tested fixes — the first two were hit while producing this site's screenshots on Windows.</p>
+    </div>
+    <details>
+      <summary><span><span class="sym">✗</span> Crash on startup: <code>ModuleNotFoundError: No module named 'fcntl'</code> (Windows)</span></summary>
+      <div class="body">
+        <span class="fix-label">Fix</span>
+        <p>The background-jobs file lock uses <code>fcntl</code>, which exists only on Unix. On Windows, add <code>BACKGROUND_JOBS_ENABLED = False</code> to <code>config/config.py</code> to run without timers — or run the app in Docker/WSL where the lock works natively. Production deployments on Linux are unaffected.</p>
+      </div>
+    </details>
+    <details>
+      <summary><span><span class="sym">✗</span> "Logging error … charmap codec can't encode" spam on Windows consoles</span></summary>
+      <div class="body">
+        <span class="fix-label">Fix</span>
+        <p>Startup log lines contain emoji that cp1252 consoles can't print. Harmless, but silence it with <code>set PYTHONIOENCODING=utf-8</code> (PowerShell: <code>$env:PYTHONIOENCODING='utf-8'</code>) before <code>python app.py</code>.</p>
+      </div>
+    </details>
+    <details>
+      <summary><span><span class="sym">✗</span> <code>NameError: name 'SECRET_KEY' is not defined</code> in Docker v1.0.1</span></summary>
+      <div class="body">
+        <span class="fix-label">Fix</span>
+        <p>Known issue in v1.0.1 when the mounted config folder lacks an <code>__init__.py</code>. Create one containing <code>from config.config import *</code> in your mounted config directory. Fixed in v1.0.2+.</p>
+      </div>
+    </details>
+    <details>
+      <summary><span><span class="sym">✗</span> Port already in use</span></summary>
+      <div class="body">
+        <span class="fix-label">Fix</span>
+        <pre><code>lsof -ti:5000 | xargs kill -9</code></pre>
+        <p>Windows: <code>Get-NetTCPConnection -LocalPort 5000</code> → <code>Stop-Process -Id &lt;pid&gt;</code>. Note the dev server may bind a different port (check the "Running on" startup line).</p>
+      </div>
+    </details>
+    <details>
+      <summary><span><span class="sym">✗</span> Can't log in as admin</span></summary>
+      <div class="body">
+        <span class="fix-label">Fix</span>
+        <p>After the setup wizard, the credentials are the ones you set in step 1 — not the example ones from <code>config_example</code>. Check <code>ADMIN_EMAIL</code> in <code>config/config.py</code>, and remember rate limiting locks you out for 5 minutes after 5 bad attempts.</p>
+      </div>
+    </details>
+    <details>
+      <summary><span><span class="sym">✗</span> Google Sheets backup isn't working</span></summary>
+      <div class="body">
+        <span class="fix-label">Fix</span>
+        <p>Three checks: the service account must have <strong>Editor</strong> access to the spreadsheet (share it with the service-account email), the spreadsheet ID and worksheet name must match config, and the JSON credentials path must be valid. Details land in <code>logs/app.log</code>.</p>
+      </div>
+    </details>
+    <details>
+      <summary><span><span class="sym">✗</span> Emails not sending</span></summary>
+      <div class="body">
+        <span class="fix-label">Fix</span>
+        <p>Use a Gmail <strong>App Password</strong> (requires 2-Step Verification), never the account password. School Google accounts often block SMTP entirely — if so, ask IT or use a standalone Gmail. See <code>logs/email.log</code> for the SMTP conversation.</p>
+      </div>
+    </details>
+    <details>
+      <summary><span><span class="sym">✗</span> Form images not appearing in checkout requests</span></summary>
+      <div class="body">
+        <span class="fix-label">Fix</span>
+        <p>Confirm the form has a File-upload question, the linked worksheet name matches <code>GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME</code>, and the response column contains <code>drive.google.com</code> links. For "permission denied" downloads, share the form's response folder in Drive with the service-account email (Viewer is enough).</p>
+      </div>
+    </details>
+    <details>
+      <summary><span><span class="sym">✗</span> Storage dashboard shows 0% Drive usage</span></summary>
+      <div class="body">
+        <span class="fix-label">Fix</span>
+        <p>The service account needs the <code>drive.readonly</code> scope and <code>google-api-python-client</code> installed. Verify the credentials file path in <code>config_integrations.py</code>.</p>
+      </div>
+    </details>
+  </div>
+</section>
+
+<div class="tagdiv" role="presentation"><span class="tag">END OF MANIFEST</span></div>
+
+<footer>
+  <div class="wrap">
+    <p><strong style="color:#fff">Instrument Asset Tracking System</strong> — know where every horn lives.</p>
+    <p style="margin-top:.5rem"><a href="https://github.com/ItsRecharge/Instrument-Asset-Tracking">Source on GitHub</a> · Flask · Google Sheets & Drive · Docker / TrueNAS</p>
+  </div>
+</footer>
+
+
+<div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Enlarged screenshot">
+  <img alt="">
+  <span class="hint">Click anywhere or press Esc to close</span>
+</div>
+<script>
+(function(){
+  var lb = document.getElementById('lightbox');
+  var lbImg = lb.querySelector('img');
+  function close(){ lb.hidden = true; document.body.style.overflow = ''; }
+  document.querySelectorAll('figure.shot img, .hero-shot img').forEach(function(img){
+    img.addEventListener('click', function(){
+      lbImg.src = img.currentSrc || img.src;
+      lbImg.alt = img.alt;
+      lb.hidden = false;
+      document.body.style.overflow = 'hidden';
+    });
+  });
+  lb.addEventListener('click', close);
+  addEventListener('keydown', function(e){ if (e.key === 'Escape' && !lb.hidden) close(); });
+})();
+</script>
+</body>
+</html>

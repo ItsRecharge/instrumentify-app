@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instrument Asset Tracking — Interactive Demo</title>
+<meta name="description" content="Interactive demo of the Winchester Music Department instrument tracker with example data. Nothing is saved.">
+<style>
+:root{
+  --side1:#1E3E41; --side2:#0F2426; --teal:#2E6B7A; --teal-dark:#245663;
+  --ink:#12283A; --muted:#5C7080; --bg1:#F2F7FA; --bg2:#E7F0F5;
+  --card:#FFFFFF; --line:#DCE7EE; --green:#1F8A4C; --green-bg:#E3F5EA;
+  --blue:#1D7FE0; --amber-bg:#FBEED3; --amber-ink:#8A5B12; --red:#C0392B;
+  --navy:#174A7C;
+}
+*{box-sizing:border-box;margin:0}
+html{overflow-x:clip}
+body{font:16px/1.55 "Segoe UI",-apple-system,Roboto,sans-serif;background:linear-gradient(160deg,var(--bg1),var(--bg2));color:var(--ink);min-height:100dvh;display:flex;flex-direction:column;overflow-x:clip}
+button{font:inherit;cursor:pointer}
+a{color:var(--teal)}
+.demo-banner{background:#0B1D1F;color:#CFE3E0;font-size:.85rem;padding:.55rem 1rem;display:flex;gap:.9rem;align-items:center;justify-content:center;flex-wrap:wrap;text-align:center}
+.demo-banner strong{color:#F0C36A;letter-spacing:.05em}
+.demo-banner a{color:#8FD0DE}
+.shell{display:flex;flex:1;min-height:0}
+.sidebar{width:250px;flex-shrink:0;background:linear-gradient(180deg,var(--side1),var(--side2));color:#D7E4E2;padding:1.4rem 0 1rem;display:flex;flex-direction:column}
+.sidebar .brand{padding:0 1.3rem 1.2rem;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:.8rem}
+.sidebar .brand b{color:#fff;font-size:1.15rem;line-height:1.3;display:block}
+.sidebar .brand span{font-size:.68rem;letter-spacing:.22em;color:#9DB8B4}
+.sidebar nav button{display:block;width:calc(100% - 1.2rem);margin:.15rem .6rem;background:none;border:0;border-radius:9px;color:#C4D6D3;text-align:left;padding:.62rem .8rem;font-size:.95rem}
+.sidebar nav button:hover{background:rgba(255,255,255,.07);color:#fff}
+.sidebar nav button.on{background:rgba(255,255,255,.14);color:#fff;font-weight:600}
+.sidebar .foot{margin-top:auto;padding:1rem 1.3rem 0;font-size:.78rem;color:#87A5A1;border-top:1px solid rgba(255,255,255,.08)}
+main{flex:1;min-width:0;padding:2rem 2rem 3rem;max-width:1150px}
+h1{font-size:1.75rem;font-weight:800;margin-bottom:.2rem}
+.sub{color:var(--muted);margin-bottom:1.5rem}
+.card{background:var(--card);border-radius:16px;box-shadow:0 2px 10px rgba(18,40,58,.06);padding:1.25rem 1.4rem}
+h2{font-size:1.15rem;font-weight:800;margin-bottom:.9rem}
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:1rem;margin-bottom:1.3rem}
+.stat{display:flex;gap:.9rem;align-items:center}
+.stat .ico{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font-size:1.25rem;flex-shrink:0}
+.stat b{font-size:1.7rem;font-weight:800;display:block;line-height:1.15}
+.stat span{color:var(--muted);font-size:.87rem}
+/* instrument cards */
+.split{display:grid;grid-template-columns:250px 1fr;gap:1.3rem;align-items:start}
+.split>*{min-width:0}
+label{display:block;font-weight:700;font-size:.88rem;margin:.85rem 0 .3rem}
+input,select{width:100%;border:1.5px solid #C9D8E2;border-radius:9px;padding:.55rem .7rem;font:inherit;background:#fff;color:var(--ink)}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+.btn{border:0;border-radius:9px;padding:.6rem 1.1rem;font-weight:700;font-size:.9rem}
+.btn-teal{background:var(--teal);color:#fff}
+.btn-teal:hover{background:var(--teal-dark)}
+.btn-navy{background:var(--navy);color:#fff}
+.btn-line{background:#fff;color:var(--teal);border:1.5px solid var(--teal)}
+.btn-line:hover{background:#EFF6F8}
+.inst{border:1px solid var(--line);border-radius:14px;padding:1rem 1.2rem;margin-bottom:1rem;background:#fff}
+.inst .head{display:flex;justify-content:space-between;gap:.8rem;flex-wrap:wrap;align-items:center;margin-bottom:.35rem}
+.inst h3{font-size:1.15rem;font-weight:800}
+.inst h3 small{font-weight:500;color:var(--muted);font-size:.95rem}
+.inst .uuid{font-size:.88rem;margin-bottom:.5rem}
+.inst .uuid b{font-weight:700}
+.pills{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center}
+.pill{font-size:.78rem;font-weight:700;padding:.22rem .7rem;border-radius:999px;white-space:nowrap}
+.pill.avail{background:var(--green-bg);color:var(--green)}
+.pill.out{background:#FBE3E0;color:var(--red)}
+.pill.cond{background:#E8F1F8;color:#2C5877}
+.pill.hs{background:var(--blue);color:#fff}
+.pill.ms{background:var(--amber-bg);color:var(--amber-ink)}
+.who-out{font-size:.9rem;margin-top:.5rem}
+.inst .acts{display:flex;gap:.5rem;flex-wrap:wrap}
+.btn-sm{padding:.35rem .75rem;font-size:.8rem}
+.form-note{margin-top:.9rem;color:var(--green);font-weight:700;font-size:.9rem;min-height:1.2em}
+.err{color:var(--red)}
+/* activity */
+.act{padding:.6rem 0;border-top:1px solid var(--line);font-size:.92rem;display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.act:first-of-type{border-top:0}
+.act .d{color:var(--muted);font-size:.82rem;white-space:nowrap}
+.item{display:flex;justify-content:space-between;gap:1rem;align-items:center;padding:.8rem 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.item:first-of-type{border-top:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.grid2>div{min-width:0}
+.hidden{display:none!important}
+footer{color:var(--muted);font-size:.85rem;text-align:center;padding:1rem;background:#fff;border-top:1px solid var(--line)}
+@media (max-width:840px){
+  .shell{flex-direction:column}
+  .sidebar{width:100%;flex-direction:row;flex-wrap:wrap;align-items:center;padding:.5rem}
+  .sidebar .brand{padding:.4rem .8rem;border:0;margin:0}
+  .sidebar nav{display:flex;flex-wrap:wrap}
+  .sidebar nav button{width:auto;margin:.1rem .15rem;padding:.45rem .7rem}
+  .sidebar .foot{display:none}
+  main{padding:1.3rem 1rem 2.5rem}
+  .split,.grid2{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<div class="demo-banner">
+  <span><strong>DEMO</strong> — interactive example with sample inventory. Nothing is saved or synced.</span>
+  <a href="../">← Back to the docs</a>
+</div>
+
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><b>Winchester Music Department</b><span>ADMIN · DEMO</span></div>
+    <nav aria-label="Admin navigation">
+      <button data-tab="dash" class="on">🎨 Dashboard</button>
+      <button data-tab="list">📋 Instruments</button>
+      <button data-tab="add">➕ Add Instrument</button>
+      <button data-tab="checkin">↩ Check In</button>
+      <button data-tab="requests">📥 Requests <span id="reqBadge"></span></button>
+      <button data-tab="checkout">🤝 Manual Checkout</button>
+    </nav>
+    <div class="foot">Developed by Neel Bansal</div>
+  </aside>
+
+  <main>
+    <!-- Dashboard -->
+    <section id="tab-dash">
+      <div class="card" style="margin-bottom:1.3rem">
+        <h1>🎨 Welcome back, Director!</h1>
+        <p class="sub" style="margin:0">Here’s an overview of your instrument inventory</p>
+      </div>
+      <div class="stats">
+        <div class="card stat"><span class="ico" style="background:#E3F0FA">🎺</span><div><b id="stTotal">0</b><span>Total Instruments</span></div></div>
+        <div class="card stat"><span class="ico" style="background:var(--green-bg)">✅</span><div><b id="stAvail">0</b><span>Available</span></div></div>
+        <div class="card stat"><span class="ico" style="background:#FBE3E0">📤</span><div><b id="stOut">0</b><span>Checked Out</span></div></div>
+        <div class="card stat"><span class="ico" style="background:var(--amber-bg)">📥</span><div><b id="stReq">0</b><span>Pending Requests</span></div></div>
+      </div>
+      <div class="card">
+        <h2>🕓 Recent Activity</h2>
+        <div id="activityList"></div>
+      </div>
+    </section>
+
+    <!-- Instruments list -->
+    <section id="tab-list" class="hidden">
+      <h1>≡ Instruments List</h1>
+      <p class="sub" id="listCount"></p>
+      <div class="split">
+        <aside class="card">
+          <label for="fBrand" style="margin-top:0">🏷 Brand</label>
+          <select id="fBrand"><option value="">All Brands</option></select>
+          <label for="fType">🎷 Type</label>
+          <select id="fType"><option value="">All Types</option></select>
+          <label for="fStatus">⚫ Status</label>
+          <select id="fStatus"><option value="">All</option><option>Available</option><option>Checked Out</option></select>
+          <label for="fUuid">▮ UUID/Barcode</label>
+          <input id="fUuid" placeholder="Scan or enter UUID">
+          <p style="margin-top:1rem"><button class="btn btn-teal" id="applyFilters" style="width:100%">🔍 Apply Filters</button></p>
+        </aside>
+        <div id="instList"></div>
+      </div>
+    </section>
+
+    <!-- Add instrument -->
+    <section id="tab-add" class="hidden">
+      <h1>➕ Add Instrument</h1>
+      <p class="sub">Register a new instrument in the inventory.</p>
+      <div class="card" style="max-width:640px">
+        <form id="addForm">
+          <div class="grid2">
+            <div><label for="nBrand" style="margin-top:0">Brand</label><input id="nBrand" required placeholder="e.g. Yamaha"></div>
+            <div><label for="nType" style="margin-top:0">Type</label><input id="nType" required placeholder="e.g. Clarinet"></div>
+          </div>
+          <div class="grid2">
+            <div><label for="nUuid">UUID / Barcode</label><input id="nUuid" required placeholder="e.g. CLA-021"></div>
+            <div><label for="nCond">Condition</label>
+              <select id="nCond"><option>Excellent</option><option selected>Good</option><option>Fair</option><option>Poor</option></select></div>
+          </div>
+          <label for="nLevel">School Level</label>
+          <select id="nLevel"><option>High School</option><option>Middle School</option></select>
+          <p style="margin-top:1.1rem"><button class="btn btn-teal" type="submit">Add to Inventory</button></p>
+          <p class="form-note" id="addNote" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <!-- Check in -->
+    <section id="tab-checkin" class="hidden">
+      <h1>↩ Check In</h1>
+      <p class="sub">Scan or type a UUID to return an instrument to the inventory.</p>
+      <div class="card" style="max-width:560px">
+        <form id="checkinForm">
+          <label for="ciUuid" style="margin-top:0">UUID / Barcode</label>
+          <input id="ciUuid" required placeholder="e.g. SAX-004">
+          <p style="margin-top:1.1rem"><button class="btn btn-teal" type="submit">Check In</button></p>
+          <p class="form-note" id="ciNote" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <!-- Requests -->
+    <section id="tab-requests" class="hidden">
+      <h1>📥 Checkout Requests</h1>
+      <p class="sub">Students request instruments from the catalog; approve to check out.</p>
+      <div class="card"><div id="reqList"></div></div>
+    </section>
+
+    <!-- Manual checkout -->
+    <section id="tab-checkout" class="hidden">
+      <h1>🤝 Manual Checkout</h1>
+      <p class="sub">Check an available instrument out to a student directly.</p>
+      <div class="card" style="max-width:560px">
+        <form id="checkoutForm">
+          <label for="coInst" style="margin-top:0">Instrument</label>
+          <select id="coInst"></select>
+          <label for="coWho">Student name</label>
+          <input id="coWho" required placeholder="e.g. Sam Patel">
+          <p style="margin-top:1.1rem"><button class="btn btn-teal" type="submit">Check Out</button></p>
+          <p class="form-note" id="coNote" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+</div>
+
+<footer>Interactive demo with example data · <a href="../">Instrument Asset Tracking documentation</a> · Made by Neel Bansal</footer>
+
+<script>
+const state = {
+  inst: [
+    { uuid:'TPT-001', brand:'Yamaha', type:'Trumpet', cond:'Good', level:'High School', out:null },
+    { uuid:'SAX-004', brand:'Selmer', type:'Alto Saxophone', cond:'Excellent', level:'High School', out:'Jordan Lee' },
+    { uuid:'PERC-012', brand:'Ludwig', type:'Snare Drum', cond:'Fair', level:'Middle School', out:null },
+    { uuid:'TBN-007', brand:'Bach', type:'Trombone', cond:'Good', level:'High School', out:null },
+    { uuid:'FLT-015', brand:'Gemeinhardt', type:'Flute', cond:'Excellent', level:'Middle School', out:'Maya Chen' },
+    { uuid:'CLA-009', brand:'Buffet', type:'Clarinet', cond:'Good', level:'High School', out:null },
+  ],
+  requests: [
+    { id:1, who:'Riley Novak', uuid:'TPT-001', note:'Jazz band season' },
+    { id:2, who:'Sam Patel', uuid:'CLA-009', note:'Concert band' },
+  ],
+  activity: [
+    { what:'SAX-004 checked out to Jordan Lee', when:'Yesterday' },
+    { what:'FLT-015 checked out to Maya Chen', when:'3 days ago' },
+    { what:'PERC-012 marked condition: Fair after repair', when:'Last week' },
+  ],
+  filters: { brand:'', type:'', status:'', uuid:'' },
+};
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function logAct(what){ state.activity.unshift({ what, when: 'Just now' }); }
+
+function fillFilterOptions(){
+  const brands = [...new Set(state.inst.map(i => i.brand))].sort();
+  const types = [...new Set(state.inst.map(i => i.type))].sort();
+  $('#fBrand').innerHTML = '<option value="">All Brands</option>' + brands.map(b => `<option>${esc(b)}</option>`).join('');
+  $('#fType').innerHTML = '<option value="">All Types</option>' + types.map(t => `<option>${esc(t)}</option>`).join('');
+}
+
+function render(){
+  // stats
+  const out = state.inst.filter(i => i.out);
+  $('#stTotal').textContent = state.inst.length;
+  $('#stAvail').textContent = state.inst.length - out.length;
+  $('#stOut').textContent = out.length;
+  $('#stReq').textContent = state.requests.length;
+  $('#reqBadge').textContent = state.requests.length ? `(${state.requests.length})` : '';
+  $('#activityList').innerHTML = state.activity.slice(0, 8).map(a =>
+    `<div class="act"><span>${esc(a.what)}</span><span class="d">${a.when}</span></div>`).join('');
+
+  // list with filters
+  const f = state.filters;
+  const rows = state.inst.filter(i =>
+    (!f.brand || i.brand === f.brand) && (!f.type || i.type === f.type) &&
+    (!f.status || (f.status === 'Available' ? !i.out : !!i.out)) &&
+    (!f.uuid || i.uuid.toLowerCase().includes(f.uuid.toLowerCase())));
+  $('#listCount').textContent = `${rows.length} instrument${rows.length === 1 ? '' : 's'}`;
+  $('#instList').innerHTML = rows.map(i => `
+    <div class="inst">
+      <div class="head">
+        <h3>${esc(i.brand)} <small>${esc(i.type)}</small></h3>
+        <div class="acts">
+          ${i.out
+            ? `<button class="btn btn-line btn-sm" data-checkin="${i.uuid}">↩ Check In</button>`
+            : `<button class="btn btn-navy btn-sm" data-quickout="${i.uuid}">Check Out…</button>`}
+        </div>
+      </div>
+      <p class="uuid"><b>UUID:</b> ${esc(i.uuid)}</p>
+      <div class="pills">
+        <span class="pill ${i.out ? 'out' : 'avail'}">${i.out ? '✕ Checked Out' : '✓ Available'}</span>
+        <span class="pill cond">${i.cond}</span>
+        <span class="pill ${i.level === 'High School' ? 'hs' : 'ms'}">🏫 ${i.level}</span>
+      </div>
+      ${i.out ? `<p class="who-out"><b>Checked out to:</b> ${esc(i.out)}</p>` : ''}
+    </div>`).join('') || '<div class="card">No instruments match those filters.</div>';
+
+  // requests
+  $('#reqList').innerHTML = state.requests.length ? state.requests.map(r => {
+    const i = state.inst.find(x => x.uuid === r.uuid);
+    const free = i && !i.out;
+    return `<div class="item">
+      <div><div style="font-weight:700">${esc(r.who)} → ${i ? esc(i.brand + ' ' + i.type) : r.uuid} (${r.uuid})</div>
+      <div style="color:var(--muted);font-size:.87rem">${esc(r.note)}${free ? '' : ' · instrument currently unavailable'}</div></div>
+      <div style="display:flex;gap:.5rem">
+        <button class="btn btn-teal btn-sm" data-approve="${r.id}" ${free ? '' : 'disabled'}>Approve</button>
+        <button class="btn btn-line btn-sm" data-deny="${r.id}">Deny</button>
+      </div></div>`;
+  }).join('') : '<p style="color:var(--muted)">No pending requests — all caught up. ✔</p>';
+
+  // manual checkout dropdown
+  $('#coInst').innerHTML = state.inst.filter(i => !i.out).map(i =>
+    `<option value="${esc(i.uuid)}">${esc(i.brand)} ${esc(i.type)} — ${esc(i.uuid)}</option>`).join('');
+}
+
+document.querySelectorAll('.sidebar nav button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.sidebar nav button').forEach(x => x.classList.toggle('on', x === b));
+  ['dash','list','add','checkin','requests','checkout'].forEach(t => $('#tab-'+t).classList.toggle('hidden', t !== b.dataset.tab));
+}));
+
+$('#applyFilters').addEventListener('click', () => {
+  state.filters = { brand: $('#fBrand').value, type: $('#fType').value, status: $('#fStatus').value, uuid: $('#fUuid').value.trim() };
+  render();
+});
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t.dataset.checkin){
+    const i = state.inst.find(x => x.uuid === t.dataset.checkin);
+    logAct(`${i.uuid} checked in from ${i.out}`); i.out = null; render();
+  }
+  if (t.dataset.quickout){
+    const i = state.inst.find(x => x.uuid === t.dataset.quickout);
+    const who = prompt('Check out ' + i.uuid + ' to which student?', 'Sam Patel');
+    if (who){ i.out = who.trim(); logAct(`${i.uuid} checked out to ${i.out}`); render(); }
+  }
+  if (t.dataset.approve){
+    const r = state.requests.find(x => x.id == t.dataset.approve);
+    const i = state.inst.find(x => x.uuid === r.uuid);
+    if (i && !i.out){ i.out = r.who; logAct(`${i.uuid} checked out to ${r.who} (request approved)`); }
+    state.requests = state.requests.filter(x => x.id != r.id); render();
+  }
+  if (t.dataset.deny){
+    state.requests = state.requests.filter(x => x.id != t.dataset.deny); render();
+  }
+});
+
+$('#addForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const uuid = $('#nUuid').value.trim().toUpperCase();
+  const note = $('#addNote');
+  if (state.inst.some(i => i.uuid === uuid)){
+    note.textContent = 'That UUID already exists — every instrument needs a unique barcode.';
+    note.classList.add('err'); return;
+  }
+  note.classList.remove('err');
+  state.inst.push({ uuid, brand: $('#nBrand').value.trim(), type: $('#nType').value.trim(),
+    cond: $('#nCond').value, level: $('#nLevel').value, out: null });
+  logAct(`${uuid} added to inventory`);
+  note.textContent = `Added! ${uuid} is now in the Instruments list.`;
+  e.target.reset(); fillFilterOptions(); render();
+});
+
+$('#checkinForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const uuid = $('#ciUuid').value.trim().toUpperCase();
+  const i = state.inst.find(x => x.uuid === uuid);
+  const note = $('#ciNote');
+  if (!i){ note.textContent = 'No instrument with that UUID.'; note.classList.add('err'); return; }
+  if (!i.out){ note.textContent = `${uuid} is already available.`; note.classList.add('err'); return; }
+  note.classList.remove('err');
+  note.textContent = `${uuid} returned by ${i.out}. It’s available again.`;
+  logAct(`${uuid} checked in from ${i.out}`); i.out = null;
+  e.target.reset(); render();
+});
+
+$('#checkoutForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const i = state.inst.find(x => x.uuid === $('#coInst').value);
+  if (!i) return;
+  i.out = $('#coWho').value.trim();
+  logAct(`${i.uuid} checked out to ${i.out}`);
+  $('#coNote').textContent = `${i.uuid} checked out to ${i.out}.`;
+  e.target.reset(); render();
+});
+
+fillFilterOptions();
+render();
+</script>
+</body>
+</html>
