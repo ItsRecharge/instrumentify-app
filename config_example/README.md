@@ -1,6 +1,6 @@
 # Configuration Example Folder
 
-This folder contains recommended quickstart configuration files for the Instrument Asset Tracking System.
+This folder contains recommended quickstart configuration files for Instrumentify.
 
 ## Quick Setup
 

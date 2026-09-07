@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <symbol id="mark" viewBox="0 0 32 32">
+    <!-- an asset tag: rounded label with a punched hole, three ledger lines -->
+    <path d="M4 9.5C4 7.6 5.6 6 7.5 6h12.2c1 0 1.9.4 2.6 1.1l5.6 5.9c.8.9.8 2.2 0 3.1l-5.6 5.9c-.7.7-1.6 1.1-2.6 1.1H7.5C5.6 23 4 21.4 4 19.5v-10z" fill="currentColor"/>
+    <circle cx="22.2" cy="14.5" r="1.9" fill="#F3F7F8"/>
+    <rect x="7.5" y="10.5" width="9" height="1.6" rx=".8" fill="#F3F7F8"/>
+    <rect x="7.5" y="13.7" width="11.5" height="1.6" rx=".8" fill="#F3F7F8"/>
+    <rect x="7.5" y="16.9" width="7" height="1.6" rx=".8" fill="#F3F7F8"/>
+  </symbol>
+  <use href="#mark" width="32" height="32"/>
+</svg>

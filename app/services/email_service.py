@@ -362,7 +362,7 @@ INSTRUMENT REQUESTED:
 - Model: {instrument_type}
 - UUID/Barcode: {uuid}
 
-Please log in to the Instrument Tracking System to approve or deny this request.
+Please log in to Instrumentify to approve or deny this request.
 Visit: {self.app_url}/admin/dashboard
 
 This is an automated notification from {self.app_name}.

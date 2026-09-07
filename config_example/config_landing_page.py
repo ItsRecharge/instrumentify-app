@@ -48,7 +48,7 @@ FAVICON_PATH = 'favicon.ico'
 # LANDING PAGE HERO TEXT
 # ============================================
 # Main title displayed at the top
-LANDING_PAGE_TITLE = "Instrument Asset Tracking System"
+LANDING_PAGE_TITLE = "Instrumentify"
 
 # Subtitle/description
 LANDING_PAGE_SUBTITLE = "Track, manage, and monitor your instrument inventory with ease"
@@ -118,7 +118,7 @@ LANDING_PAGE_FEATURES = [
 # LANDING PAGE FOOTER
 # ============================================
 # Footer text (set to None to hide)
-LANDING_PAGE_FOOTER_TEXT = "© 2024 Instrument Asset Tracking System. All rights reserved."
+LANDING_PAGE_FOOTER_TEXT = "Powered by Instrumentify"
 
 # Name shown in public footer as "Licensed to <value>".
 # Leave empty to hide the "Licensed to" line entirely.

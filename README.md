@@ -1,4 +1,7 @@
-# Instrument Asset Tracking System
+# Instrumentify
+
+Website and live demo: **https://instrumentify.org** (the demo runs this very app inside the browser via Pyodide, on fictional data).
+
 
 A Flask-based web application for managing music school instrument inventory, checkouts, and student requests with Google Sheets integration and email notifications.
 
@@ -12,7 +15,7 @@ A Flask-based web application for managing music school instrument inventory, ch
 
 1. **Clone and navigate to the directory:**
    ```bash
-   cd /path/to/Instrument-Asset-Tracking
+   cd /path/to/Instrumentify
    ```
 
 2. **Create virtual environment:**
@@ -74,11 +77,11 @@ docker run --rm -p 5000:5000 \
    -v /path/to/uploads:/app/static/uploads \
    -v /path/to/config:/app/config \
    -v /path/to/google_ServiceAccount:/app/google_ServiceAccount \
-   ghcr.io/itsrecharge/instrument-asset-tracking:v1.0.1
+   ghcr.io/itsrecharge/instrumentify:latest
 ```
 
 ### TrueNAS SCALE (iX Apps)
-- Repository: `ghcr.io/itsrecharge/instrument-asset-tracking`
+- Repository: `ghcr.io/itsrecharge/instrumentify`
 - Tag: `v1.0.1`
 - Container Port: `5000`
 - Host Port: choose a stable NodePort (example `30501`)
@@ -86,14 +89,14 @@ docker run --rm -p 5000:5000 \
 
 #### Create folders (TrueNAS Shell)
 ```bash
-mkdir -p /mnt/<POOL>/instrument-asset-tracking/{data,logs,uploads,config,google_ServiceAccount}
+mkdir -p /mnt/<POOL>/instrumentify/{data,logs,uploads,config,google_ServiceAccount}
 ```
 
 If you are running `v1.0.1` or earlier and see `NameError: name 'SECRET_KEY' is not defined`,
-create `/mnt/<POOL>/instrument-asset-tracking/config/__init__.py` with:
+create `/mnt/<POOL>/instrumentify/config/__init__.py` with:
 
 ```bash
-cat > /mnt/<POOL>/instrument-asset-tracking/config/__init__.py <<'PY'
+cat > /mnt/<POOL>/instrumentify/config/__init__.py <<'PY'
 from config.config import *
 PY
 ```
@@ -663,3 +666,23 @@ See [DOCUMENTATION.md](DOCUMENTATION.md) for complete production deployment guid
 **Need help?** Check [DOCUMENTATION.md](DOCUMENTATION.md) for detailed troubleshooting and configuration guides.
 
 **Last Updated:** January 3, 2026
+
+
+## Website and browser demo
+
+The site at instrumentify.org lives in `site/` and is published by `.github/workflows/pages.yml`.
+`tools/build_site.py` assembles `_site/`: it copies `site/`, packs the app (`app/`, `templates/`, `static/`,
+`app.py`) with demo config and seed data into `site/demo/app-<hash>.zip`, vendors the pure-Python wheels the
+browser needs, and writes `CNAME`. In the browser, `site/demo/worker.js` boots CPython (Pyodide), installs Flask,
+unpacks the bundle and serves WSGI requests that `site/demo/sw.js` (a service worker) intercepts under
+`/demo/app/`. Nothing leaves the visitor's tab.
+
+```bash
+pip install bcrypt Pillow            # build-time deps only
+python tools/build_site.py           # -> _site/
+python -m http.server 8766 -d _site  # open http://127.0.0.1:8766/demo/
+```
+
+Demo data comes from `tools/demo/demo_seed.py` (fictional school, people and instruments) and the CC0 photos in
+`tools/demo/photos/` (see `ATTRIBUTION.md` there). `tools/demo/shoot_screens.py` captures the marketing
+screenshots from the running demo.

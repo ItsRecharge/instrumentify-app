@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instrumentify setup guide</title>
+<meta name="description" content="How to run Instrumentify yourself: install with Docker or pip, finish the setup wizard, connect Google Sheets and email, and fix the common problems.">
+<link rel="canonical" href="https://instrumentify.org/docs.html">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+<style>
+  .docs { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 4rem; padding-block: clamp(2.5rem, 6vw, 4.5rem) var(--section); }
+  .toc { position: sticky; top: 90px; align-self: start; font-size: 0.98rem; }
+  .toc a { display: block; color: var(--text-soft); text-decoration: none; padding: 0.3rem 0 0.3rem 0.9rem; border-left: 2px solid var(--mist); }
+  .toc a:hover { color: var(--ink); border-left-color: var(--teal); }
+  .doc h1 { margin-bottom: 0.5rem; }
+  .doc h2 { margin-top: 3.2rem; padding-top: 2.4rem; border-top: 1px solid var(--mist); }
+  .doc h3 { margin-top: 1.8rem; }
+  .doc table { border-collapse: collapse; width: 100%; font-size: 1rem; margin: 0 0 1.4rem; }
+  .doc th, .doc td { text-align: left; padding: 0.55rem 0.6rem 0.55rem 0; border-bottom: 1px solid var(--mist); vertical-align: top; }
+  .doc th { font-family: var(--font-display); font-weight: 600; color: var(--ink); }
+  .table-scroll { overflow-x: auto; }
+  .doc details { border-top: 1px solid var(--mist); padding: 0.8rem 0; }
+  .doc details:last-of-type { border-bottom: 1px solid var(--mist); }
+  .doc summary { cursor: pointer; font-family: var(--font-display); font-weight: 600; color: var(--ink); font-size: 1.05rem; }
+  .doc summary code { font-weight: 500; }
+  .doc details p { margin-top: 0.7rem; color: var(--text-soft); }
+  .doc ul { padding-left: 1.2rem; }
+  .doc li { margin-bottom: 0.35rem; }
+  .steps { counter-reset: step; list-style: none; padding: 0; margin: 0; display: grid; gap: 1.4rem; }
+  .steps li { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: 1rem; align-items: start; }
+  .steps li::before { counter-increment: step; content: counter(step); font-family: var(--font-display); font-weight: 700; color: var(--teal); font-size: 1.15rem; border: 1.5px solid var(--mist-strong); border-radius: 50%; width: 2.2rem; height: 2.2rem; display: grid; place-items: center; background: var(--surface); }
+  .steps h3 { font-size: 1.1rem; margin: 0.2rem 0 0.35rem; }
+  .steps p { color: var(--text-soft); }
+  .callout { border-left: 3px solid var(--teal-bright); padding: 0.2rem 0 0.2rem 1.1rem; margin: 1.4rem 0; color: var(--text-soft); }
+  @media (max-width: 860px) { .docs { grid-template-columns: minmax(0, 1fr); gap: 2rem; } .toc { position: static; display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; } .toc a { border-left: 0; padding-left: 0; } }
+</style>
+</head>
+<body>
+<header class="site-header">
+  <div class="container">
+    <a class="brand" href="./"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><use href="assets/logo.svg#mark"/></svg>Instrumentify</a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    <nav class="site-nav" id="site-nav" aria-label="Site">
+      <a href="./#features">Features</a>
+      <a href="./#screens">Screens</a>
+      <a href="./#contact">Contact</a>
+      <a class="btn" href="demo/">Try the live demo</a>
+    </nav>
+  </div>
+</header>
+
+<main class="container docs">
+  <nav class="toc" aria-label="On this page">
+    <a href="#install">Install</a>
+    <a href="#wizard">Setup wizard</a>
+    <a href="#daily">Day-to-day use</a>
+    <a href="#google">Google Forms, Sheets and Drive</a>
+    <a href="#layout">How it is put together</a>
+    <a href="#security">Security</a>
+    <a href="#faq">Questions</a>
+    <a href="#fixes">When something breaks</a>
+  </nav>
+
+  <article class="doc">
+    <h1>Setup guide</h1>
+    <p class="lede">Everything you need to run Instrumentify for one school. If you would rather not run a server, <a href="./#contact">email instead</a> and it gets set up for you.</p>
+
+    <h2 id="install">Install</h2>
+    <p>Two ways. The container is the one to use on a school server, a TrueNAS box or a VPS. The pip install is for trying it on a laptop or developing.</p>
+
+    <h3>With Docker</h3>
+<pre><code>docker run -d --name instrumentify -p 5000:5000 \
+  -v /srv/instrumentify/data:/app/data \
+  -v /srv/instrumentify/logs:/app/logs \
+  -v /srv/instrumentify/uploads:/app/static/uploads \
+  -v /srv/instrumentify/config:/app/config \
+  -v /srv/instrumentify/google_ServiceAccount:/app/google_ServiceAccount \
+  ghcr.io/itsrecharge/instrumentify:latest</code></pre>
+    <p>The five folders hold everything that must survive an image update: the CSV data, logs, instrument photos, your configuration, and the Google service-account file if you use one. On TrueNAS SCALE, use repository <code>ghcr.io/itsrecharge/instrumentify</code>, container port 5000, and mount the same five paths.</p>
+
+    <h3>With Python</h3>
+<pre><code>git clone https://github.com/ItsRecharge/Instrumentify
+cd Instrumentify
+python3.11 -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+cp -r config_example config
+python app.py                   # serves on port 5001</code></pre>
+    <p>For production, run it under gunicorn with one worker and put HTTPS in front of it (Caddy, nginx or the reverse proxy your school already has):</p>
+<pre><code>gunicorn -w 1 -b 0.0.0.0:5000 wsgi:app</code></pre>
+    <div class="callout">Keep one worker. Settings changed in the admin screen live in the running process; extra workers would show stale toggles until they restart.</div>
+
+    <h2 id="wizard">Setup wizard</h2>
+    <p>Open the app, sign in with the example admin from <code>config/config.py</code>, and Instrumentify walks you through five steps. It writes the configuration for you; there is no file editing.</p>
+    <ol class="steps">
+      <li><div><h3>School and admin account</h3><p>The name shown everywhere, a fresh secret key, and the real director account. The example address <code>admin@example.com</code> is refused on purpose.</p></div></li>
+      <li><div><h3>School year and loan terms</h3><p>When your year starts and ends. Due dates for school-year, summer and both-term loans are computed from this, and the renewal window opens before the summer.</p></div></li>
+      <li><div><h3>Google Sheets and email</h3><p>Optional. Upload the service-account file, paste the spreadsheet ID and worksheet names, add a Gmail app password. Both can be skipped and turned on later.</p></div></li>
+      <li><div><h3>Public pages</h3><p>Whether families see a landing page, a catalog and a features page, and what the hero says. Each is a switch you can flip later.</p></div></li>
+      <li><div><h3>Review and finish</h3><p>A summary of every choice. Finishing signs you in as the new admin and unlocks the rest of the app.</p></div></li>
+    </ol>
+
+    <h2 id="daily">Day-to-day use</h2>
+    <ul>
+      <li><b>Add instruments</b> one at a time with photos, or bulk-set school levels from the list. Each gets a UUID you can print on a label and scan into the search box.</li>
+      <li><b>Checkouts</b> are for the school year, the summer or both. A manual checkout takes a student's name, email, ID and grad year. Checking in records the condition and any notes.</li>
+      <li><b>Requests</b> from the Google Form appear in the queue with the student's photos. Approving one checks the instrument out and emails the student; denying one emails them too.</li>
+      <li><b>Renewals</b> let a student keep an instrument over the summer. They can be auto-approved inside the renewal window.</li>
+      <li><b>Other staff</b> get accounts by redeeming an invite code you generate from the account menu. There is no open sign-up.</li>
+      <li><b>Exports</b> of instruments, users and history are one click each, as CSV.</li>
+    </ul>
+
+    <h2 id="google">Google Forms, Sheets and Drive</h2>
+    <p>All optional, all separate switches. The core inventory and manual checkouts work with no external services at all.</p>
+    <h3>Requests through a Google Form</h3>
+    <p>Students fill in a form with the instrument UUID, their name, email, student ID, graduation year, the loan term, and a few photos of the instrument's condition. Uploads land in the form owner's Drive and the links flow into the linked spreadsheet. Instrumentify reads that sheet every 30 seconds, so the queue stays current, and writes the outcome back when a request is approved or denied.</p>
+    <h3>Backups to Google Sheets</h3>
+    <p>Every edit mirrors the CSV files to a spreadsheet the school owns. If the server dies, the data is readable in Sheets and can be restored from it with one button.</p>
+    <h3>Photo storage</h3>
+    <p>Photos uploaded in the app stay on the server. Photos that arrive through the form live in Drive. The storage manager watches the Drive quota: recent images stay full size in Drive, older ones are downloaded and compressed locally, and past 90% usage it clears old cloud copies while keeping anything younger than six months. iPhone HEIC photos are handled.</p>
+    <h3>Email</h3>
+    <p>Notifications use a Gmail app password over SMTP. Students get approval, denial and reminder emails; the director gets either one email per request or a daily summary. Many school Google accounts block SMTP, in which case a standalone Gmail works.</p>
+
+    <h2 id="layout">How it is put together</h2>
+<pre><code>app.py                    Flask entrypoint
+app/
+  models/                 user, instrument, checkout (CSV-backed)
+  routes/                 auth, admin, api, checkout, instruments, setup
+  services/               email, google_sheets, audit, storage_manager
+  utils/                  security, helpers, file locking
+config/                   your settings (never committed)
+config_example/           template the wizard fills in
+data/                     CSV files, the source of truth
+static/uploads/           instrument photos
+templates/                Jinja2 pages</code></pre>
+    <div class="table-scroll">
+    <table>
+      <tr><th>Config module</th><th>What it holds</th></tr>
+      <tr><td><code>config.py</code></td><td>Secret key, admin credentials, school name, debug flag</td></tr>
+      <tr><td><code>config_server.py</code></td><td>Upload paths, CSV locations, invite-code expiry, school year</td></tr>
+      <tr><td><code>config_security.py</code></td><td>Rate limiting, password rules, CSRF, upload checks, cookies</td></tr>
+      <tr><td><code>config_integrations.py</code></td><td>Google Sheets, Drive storage, email, refresh intervals, renewals</td></tr>
+      <tr><td><code>config_landing_page.py</code></td><td>Public page switches, hero text, feature list, logo, favicon</td></tr>
+    </table>
+    </div>
+    <p>Data is plain CSV in <code>data/</code>: <code>instruments.csv</code>, <code>users.csv</code>, <code>checkout_history.csv</code> (the audit trail, including where photos live) and <code>signup_codes.csv</code>. A school's inventory is hundreds of rows, not millions; files you can open in a spreadsheet beat a database server on school hardware.</p>
+    <p>Scheduled jobs (Sheets backup, request refresh, return reminders, the daily summary) start once per deployment behind a file lock. Turn them all off with <code>BACKGROUND_JOBS_ENABLED = False</code>.</p>
+
+    <h2 id="security">Security</h2>
+    <div class="table-scroll">
+    <table>
+      <tr><th>Protection</th><th>Detail</th></tr>
+      <tr><td>Rate limiting</td><td>5 sign-in attempts per 5 minutes per address</td></tr>
+      <tr><td>Passwords</td><td>bcrypt hashes; 8+ characters with upper, lower and a number</td></tr>
+      <tr><td>CSRF</td><td>Token required on every state-changing request</td></tr>
+      <tr><td>Injection</td><td>Templates escape input; CSV exports are neutralised against formula injection</td></tr>
+      <tr><td>Uploads</td><td>MIME sniffing and size limits; filenames are replaced</td></tr>
+      <tr><td>Sessions</td><td>HttpOnly, Secure and SameSite cookies</td></tr>
+      <tr><td>Audit</td><td>Sign-ins, edits and uploads are logged with who and when</td></tr>
+    </table>
+    </div>
+    <p>Each protection is a switch in <code>config_security.py</code>, which is useful while debugging and unwise in production. Never commit <code>config/</code>, <code>google_ServiceAccount/</code>, <code>data/</code> or <code>logs/</code>; the repository ignores them already.</p>
+
+    <h2 id="faq">Questions</h2>
+    <details><summary>Do students need accounts?</summary><p>No. Students browse the public catalog and request instruments through the Google Form. Only staff sign in. Public pages can be switched off entirely for an admin-only deployment.</p></details>
+    <details><summary>How do other staff get accounts?</summary><p>An admin generates an invite code with an expiry from the account menu. The new user redeems it on the sign-up page.</p></details>
+    <details><summary>Do I need any of the Google integrations?</summary><p>No. Sheets backup, Forms intake, Drive storage and email are separate switches. Inventory and manual checkouts work with nothing else configured.</p></details>
+    <details><summary>Why does the wizard refuse my admin email?</summary><p>It refuses <code>admin@example.com</code> because that is the published example. Shipping it would put a known login on your live system.</p></details>
+    <details><summary>What happens when Drive fills up?</summary><p>The storage manager reads real usage from the API, compresses older photos to local disk as it approaches the thresholds, warns on the dashboard, and past 90% can remove old cloud copies, never touching anything under six months old.</p></details>
+    <details><summary>Can I move to a new server?</summary><p>Copy the five folders. Everything is in them. Or restore the instruments from the backup sheet after a fresh install.</p></details>
+
+    <h2 id="fixes">When something breaks</h2>
+    <details><summary><code>ModuleNotFoundError: No module named 'fcntl'</code> on Windows</summary><p>The background-jobs lock uses <code>fcntl</code>, which only exists on Unix. Set <code>BACKGROUND_JOBS_ENABLED = False</code> in <code>config/config.py</code>, or run the container or WSL. Linux deployments are unaffected.</p></details>
+    <details><summary>"charmap codec can't encode" spam on Windows</summary><p>Startup log lines contain characters cp1252 consoles cannot print. Harmless; silence it with <code>set PYTHONIOENCODING=utf-8</code> (PowerShell: <code>$env:PYTHONIOENCODING='utf-8'</code>).</p></details>
+    <details><summary>Port already in use</summary><p><code>lsof -ti:5000 | xargs kill -9</code>. On Windows, <code>Get-NetTCPConnection -LocalPort 5000</code> then <code>Stop-Process -Id &lt;pid&gt;</code>. The dev server uses port 5001; check the "Running on" line.</p></details>
+    <details><summary>Cannot sign in as admin</summary><p>After the wizard, the credentials are the ones from step 1, not the example ones. Check <code>ADMIN_EMAIL</code> in <code>config/config.py</code>. Five bad attempts lock you out for five minutes.</p></details>
+    <details><summary>Google Sheets backup does nothing</summary><p>Three checks: share the spreadsheet with the service-account email as Editor, make sure the spreadsheet ID and worksheet name match the settings, and confirm the credentials path exists. Details are in <code>logs/app.log</code>.</p></details>
+    <details><summary>Emails are not sent</summary><p>Use a Gmail app password (needs 2-Step Verification), never the account password. If the school account blocks SMTP, use a standalone Gmail. The SMTP conversation is in <code>logs/email.log</code>.</p></details>
+    <details><summary>Form photos do not appear in requests</summary><p>The form needs a file-upload question, the worksheet name must match <code>GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME</code>, and the response column must contain <code>drive.google.com</code> links. For permission errors, share the form's response folder with the service-account email as Viewer.</p></details>
+    <details><summary>Storage dashboard shows 0% Drive usage</summary><p>The service account needs the <code>drive.readonly</code> scope and the Google API client must be installed. Check the credentials path in <code>config_integrations.py</code>.</p></details>
+
+    <p style="margin-top:3rem">The full reference, including every configuration key, is in <a href="https://github.com/ItsRecharge/Instrumentify/blob/main/DOCUMENTATION.md">DOCUMENTATION.md</a> in the repository.</p>
+  </article>
+</main>
+
+<footer class="site-footer">
+  <div class="container">
+    <a class="brand" href="./"><svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true"><use href="assets/logo.svg#mark"/></svg>Instrumentify</a>
+    <span>Made by <a href="https://neelbansal.dev/">Neel Bansal</a></span>
+    <a href="demo/">Demo</a>
+    <a href="./#contact">Contact</a>
+  </div>
+</footer>
+<script>
+  var toggle = document.querySelector('.nav-toggle'), nav = document.getElementById('site-nav');
+  if (toggle) toggle.addEventListener('click', function () {
+    var open = nav.classList.toggle('is-open'); toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+</script>
+</body>
+</html>

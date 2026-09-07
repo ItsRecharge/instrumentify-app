@@ -1,4 +1,4 @@
-# Instrument Asset Tracking System - Complete Documentation
+# Instrumentify - Complete Documentation
 
 ## Table of Contents
 1. [Overview](#overview)
@@ -248,7 +248,7 @@ SECURITY_DEDUPLICATE_DROPDOWNS = False
 ### 1. Clone/Download the Repository
 
 ```bash
-cd /path/to/Instrument-Asset-Tracking
+cd /path/to/Instrumentify
 ```
 
 ### 2. Create a Virtual Environment
@@ -523,7 +523,7 @@ See [Security Configuration](#security-configuration) section above for detailed
 | `NAVBAR_LOGO_PATH` | Path to navbar logo (static/ relative) | 'logo.png' |
 | `NAVBAR_LOGO_HEIGHT` | Maximum height for navbar logo (px) | 40 |
 | `FAVICON_PATH` | Path to favicon for browser tab (static/ relative) | 'favicon.ico' |
-| `LANDING_PAGE_TITLE` | Hero title | "Instrument Asset Tracking System" |
+| `LANDING_PAGE_TITLE` | Hero title | "Instrumentify" |
 | `LANDING_PAGE_SUBTITLE` | Hero subtitle | "Track, manage, and monitor..." |
 | `LANDING_PAGE_SHOW_STATS` | Show stats section | True |
 | `LANDING_PAGE_SHOW_FEATURES` | Show features section | True |
@@ -889,7 +889,7 @@ docker run --rm -p 5000:5000 \
    -v /path/to/uploads:/app/static/uploads \
    -v /path/to/config:/app/config \
    -v /path/to/google_ServiceAccount:/app/google_ServiceAccount \
-   ghcr.io/itsrecharge/instrument-asset-tracking:v1.0.1
+   ghcr.io/itsrecharge/instrumentify:latest
 ```
 
 #### Required Host Mounts
@@ -914,7 +914,7 @@ This is fixed in `v1.0.2+` (no `__init__.py` required).
 ### TrueNAS SCALE (iX Apps / Docker Image)
 
 #### Image Configuration
-- Repository: `ghcr.io/itsrecharge/instrument-asset-tracking`
+- Repository: `ghcr.io/itsrecharge/instrumentify`
 - Tag: `v1.0.1` (or newer)
 - Pull Policy: Always (recommended for first deploy)
 
@@ -923,20 +923,20 @@ This is fixed in `v1.0.2+` (no `__init__.py` required).
 - Host Port: pick a stable NodePort (e.g., `30501`)
 
 #### Host Path Mounts
-- `/mnt/<POOL>/instrument-asset-tracking/data` → `/app/data`
-- `/mnt/<POOL>/instrument-asset-tracking/logs` → `/app/logs`
-- `/mnt/<POOL>/instrument-asset-tracking/uploads` → `/app/static/uploads`
-- `/mnt/<POOL>/instrument-asset-tracking/config` → `/app/config`
-- `/mnt/<POOL>/instrument-asset-tracking/google_ServiceAccount` → `/app/google_ServiceAccount`
+- `/mnt/<POOL>/instrumentify/data` → `/app/data`
+- `/mnt/<POOL>/instrumentify/logs` → `/app/logs`
+- `/mnt/<POOL>/instrumentify/uploads` → `/app/static/uploads`
+- `/mnt/<POOL>/instrumentify/config` → `/app/config`
+- `/mnt/<POOL>/instrumentify/google_ServiceAccount` → `/app/google_ServiceAccount`
 
 #### Create the folders (TrueNAS Shell)
 ```bash
-mkdir -p /mnt/<POOL>/instrument-asset-tracking/{data,logs,uploads,config,google_ServiceAccount}
+mkdir -p /mnt/<POOL>/instrumentify/{data,logs,uploads,config,google_ServiceAccount}
 ```
 
 #### Config init file (only for v1.0.1 and earlier)
 ```bash
-cat > /mnt/<POOL>/instrument-asset-tracking/config/__init__.py <<'PY'
+cat > /mnt/<POOL>/instrumentify/config/__init__.py <<'PY'
 from config.config import *
 PY
 ```
@@ -1069,13 +1069,13 @@ Create `/etc/systemd/system/instrument-tracker.service`:
 
 ```ini
 [Unit]
-Description=Instrument Asset Tracking System
+Description=Instrumentify
 After=network.target
 
 [Service]
 User=www-data
 Group=www-data
-WorkingDirectory=/path/to/Instrument-Asset-Tracking
+WorkingDirectory=/path/to/Instrumentify
 Environment="PATH=/path/to/venv/bin"
 ExecStart=/path/to/venv/bin/gunicorn -w 4 -b 127.0.0.1:5000 app:app
 Restart=always
@@ -1096,7 +1096,7 @@ sudo systemctl status instrument-tracker
 1. **Automated Google Sheets Backup** - Configure `GOOGLE_SHEETS_BACKUP_MODE = 'timer'`
 2. **File System Backup** - Regularly backup entire directory:
    ```bash
-   tar -czf backup-$(date +%Y%m%d).tar.gz /path/to/Instrument-Asset-Tracking
+   tar -czf backup-$(date +%Y%m%d).tar.gz /path/to/Instrumentify
    ```
 3. **Database Backup** (if using database) - Use pg_dump or mysqldump
 4. **Off-site Backup** - Store backups in cloud storage (Google Drive, S3, etc.)

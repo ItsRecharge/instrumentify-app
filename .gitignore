@@ -94,3 +94,7 @@ instance/
 # Uploads (optional - keep if you want to version control upload structure)
 # static/uploads/
 .worktrees/
+
+# Site build output and caches
+_site/
+.cache/

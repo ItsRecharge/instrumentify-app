@@ -581,7 +581,7 @@ def users_invite():
     signup_link = request.host_url.rstrip('/') + url_for('auth.signup') + f'?code={code}'
 
     if recipient_email and current_app.config.get('EMAIL_ENABLED'):
-        app_name = current_app.config.get('APP_NAME', 'Instrument Tracking')
+        app_name = current_app.config.get('APP_NAME', 'Instrumentify')
         subject = f'You\'ve been invited to {app_name}'
         body = (
             f'Hi,\n\nYou have been invited to join {app_name}.\n\n'

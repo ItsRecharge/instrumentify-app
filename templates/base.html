@@ -10,7 +10,7 @@
     {% if config.FAVICON_PATH %}
     <link rel="icon" href="{{ url_for('static', filename=config.FAVICON_PATH) }}" type="image/x-icon">
     {% endif %}
-    <title>{% block title %}Instrument Tracking{% endblock %}</title>
+    <title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
     {% block extra_css %}{% endblock %}
 </head>
 <body class="reveal-in">

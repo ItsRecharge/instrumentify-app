@@ -459,7 +459,7 @@ def _handle_step_4(data):
             navbar_logo_path=data.get('navbar_logo_path', 'logo.png').strip() or 'logo.png',
             navbar_logo_height=_coerce_int(data.get('navbar_logo_height'), 40),
             favicon_path=data.get('favicon_path', 'favicon.ico').strip() or 'favicon.ico',
-            landing_page_title=data.get('landing_page_title', 'Instrument Asset Tracking System').strip(),
+            landing_page_title=data.get('landing_page_title', 'Instrumentify').strip(),
             landing_page_subtitle=data.get('landing_page_subtitle', '').strip(),
             landing_page_show_stats=_coerce_bool(data.get('landing_page_show_stats'), True),
             landing_page_show_features=_coerce_bool(data.get('landing_page_show_features'), True),

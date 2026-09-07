@@ -16,7 +16,7 @@ The Docker image is built clean (the `.dockerignore` excludes `data/`, `config/`
 ## How to clean (TrueNAS SCALE)
 
 1. **Stop the app** in TrueNAS Apps.
-2. **Locate the host data path** for the volume mounted at `/app/data` (Apps → Instrument-Asset-Tracking → Edit → Storage). It looks like `/mnt/<pool>/ix-applications/.../data`.
+2. **Locate the host data path** for the volume mounted at `/app/data` (Apps → Instrumentify → Edit → Storage). It looks like `/mnt/<pool>/ix-applications/.../data`.
 3. **Back up first:**
    ```
    cp -r /mnt/<pool>/.../data /mnt/<pool>/.../data.backup-$(date +%Y%m%d)

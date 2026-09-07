@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ config.APP_NAME }} - Instrument Asset Tracking</title>
+    <title>{{ config.APP_NAME }} - Instrumentify</title>
     <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
@@ -53,7 +53,7 @@
         <section class="public-hero">
             <div class="hero-inner">
                 <h1 class="hero-title">
-                    {% if config.get('LANDING_PAGE_SHOW_HERO_ICON', True) %}<i class="fas fa-music"></i> {% endif %}{{ config.get('LANDING_PAGE_TITLE') or 'Instrument Asset Tracking' }}
+                    {% if config.get('LANDING_PAGE_SHOW_HERO_ICON', True) %}<i class="fas fa-music"></i> {% endif %}{{ config.get('LANDING_PAGE_TITLE') or 'Instrumentify' }}
                 </h1>
                 <p class="hero-subtitle">
                     {{ config.get('LANDING_PAGE_SUBTITLE') or 'Track inventory, monitor checkouts, and keep your program organized with a cleaner workflow built for busy music departments.' }}

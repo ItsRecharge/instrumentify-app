@@ -32,7 +32,7 @@ ADMIN_PASSWORD = 'ChangeMe123!'
 # ============================
 # APP SETTINGS
 # ============================
-APP_NAME = 'Instrument Tracking System'
+APP_NAME = 'Instrumentify'
 DEBUG = True  # Set to False in production
 
 # ============================
