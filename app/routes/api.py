@@ -1,5 +1,3 @@
-"""API routes (stats, storage, metrics, image serving)."""
-
 import os
 from datetime import datetime
 from pathlib import Path
@@ -11,23 +9,23 @@ api_bp = Blueprint('api', __name__, url_prefix='/api')
 
 @api_bp.route('/dashboard-stats')
 def dashboard_stats():
-    """Return dashboard statistics."""
     if 'user' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
 
     try:
-        stats = current_app.instrument_model.get_stats()
-        pending_requests = 0
+        st = current_app.instrument_model.get_stats()
+        pending = 0
         if current_app.config.get('GOOGLE_SHEETS_ENABLED'):
-            requests = current_app.google_sheets.get_checkout_requests(
+            reqs = current_app.google_sheets.get_checkout_requests(
                 current_app.instrument_model,
                 include_processed=False,
                 use_cache=True,
-                cache_ttl=300,
+                cache_ttl=300,  # 5 min is fine for a dashboard number
             )
-            pending_requests = len(requests)
+            pending = len(reqs)
 
-        return jsonify({**stats, 'pending_requests': pending_requests})
+
+        return jsonify({**st, 'pending_requests': pending})
     except Exception as e:
         current_app.logger.error(f"Error loading dashboard stats: {str(e)}")
         return jsonify({'error': 'Failed to load stats'}), 500
@@ -35,7 +33,6 @@ def dashboard_stats():
 
 @api_bp.route('/storage-info')
 def storage_info():
-    """Return storage information."""
     if 'user' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
 
@@ -43,8 +40,9 @@ def storage_info():
         return jsonify({'error': 'Storage management disabled'}), 503
 
     try:
-        summary = current_app.storage_manager.get_storage_summary()
-        return jsonify(summary)
+        summ = current_app.storage_manager.get_storage_summary()
+
+        return jsonify(summ)
     except Exception as e:
         current_app.logger.error(f"Error getting storage info: {e}")
         return jsonify({'error': str(e)}), 500
@@ -52,41 +50,46 @@ def storage_info():
 
 @api_bp.route('/instrument-metrics/<uuid_code>')
 def instrument_metrics(uuid_code):
-    """Return activity metrics for an instrument."""
     if 'user' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
+
 
     if not current_app.feature_settings.get('activity_metrics_enabled', True):
         return jsonify({'enabled': False}), 200
 
+
+
     try:
-        history = current_app.checkout_history.get_by_instrument(uuid_code)
-        checkout_count = sum(1 for h in history if h.get('action_type') == 'checkout')
-        last_checkout = None
-        for h in reversed(history):
+        hist = current_app.checkout_history.get_by_instrument(uuid_code)
+        n_out = sum(1 for h in hist if h.get('action_type') == 'checkout')  # only checkouts, not returns
+        last_out = None
+        for h in reversed(hist):  # newest is last in the csv
             if h.get('action_type') == 'checkout':
-                last_checkout = h.get('timestamp')
+                last_out = h.get('timestamp')
                 break
 
-        time_since_checkout = None
-        if last_checkout:
+        ago = None
+        if last_out:
             try:
-                last_date = datetime.fromisoformat(last_checkout)
-                delta = datetime.now() - last_date
-                if delta.days > 0:
-                    time_since_checkout = f"{delta.days} days ago"
-                elif delta.seconds // 3600 > 0:
-                    time_since_checkout = f"{delta.seconds // 3600} hours ago"
+                last_dt = datetime.fromisoformat(last_out)
+
+                d = datetime.now() - last_dt
+                if d.days > 0:
+                    ago = f"{d.days} days ago"
+                elif d.seconds // 3600 > 0:  # elif d.seconds > 3600:
+                    ago = f"{d.seconds // 3600} hours ago"
                 else:
-                    time_since_checkout = "Today"
+                    ago = "Today"
             except Exception as e:
-                current_app.logger.warning(f"Could not parse checkout date '{last_checkout}': {e}")
+                current_app.logger.warning(f"Could not parse checkout date '{last_out}': {e}")
+
+
 
         return jsonify({
             'enabled': True,
-            'checkout_count': checkout_count,
-            'last_checkout': last_checkout,
-            'time_since_checkout': time_since_checkout,
+            'checkout_count': n_out,
+            'last_checkout': last_out,
+            'time_since_checkout': ago,
         })
     except Exception as e:
         current_app.logger.error(f"Error getting instrument metrics: {e}")
@@ -95,7 +98,6 @@ def instrument_metrics(uuid_code):
 
 @api_bp.route('/images/thumbnail/<path:filename>')
 def serve_thumbnail(filename):
-    """Serve compressed thumbnail image."""
     if 'user' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
 
@@ -103,23 +105,25 @@ def serve_thumbnail(filename):
         return jsonify({'error': 'Access Denied'}), 403
 
     try:
-        filename = os.path.basename(filename)
+        filename = os.path.basename(filename)  # belt and suspenders w the check above
         if not filename:
             return jsonify({'error': 'Invalid filename'}), 400
 
-        compressed_dir = os.path.realpath(os.path.join(current_app.config['UPLOAD_FOLDER'], 'compressed'))
-        image_path = os.path.realpath(os.path.join(compressed_dir, filename))
+        cdir = os.path.realpath(os.path.join(current_app.config['UPLOAD_FOLDER'], 'compressed'))
+        img_path = os.path.realpath(os.path.join(cdir, filename))
 
         try:
-            if os.path.commonpath([compressed_dir, image_path]) != compressed_dir:
+            if os.path.commonpath([cdir, img_path]) != cdir:  # realpath + commonpath so symlinks cant get out
                 return jsonify({'error': 'Access Denied'}), 403
         except ValueError:
             return jsonify({'error': 'Access Denied'}), 403
 
-        if not os.path.isfile(image_path):
+        if not os.path.isfile(img_path):
             return jsonify({'error': 'Image not found'}), 404
 
-        return send_file(image_path, mimetype='image/jpeg')
+
+
+        return send_file(img_path, mimetype='image/jpeg')  # thumbs are always jpeg
     except Exception as e:
         current_app.logger.error(f"Error serving thumbnail: {e}")
         return jsonify({'error': 'Error serving image'}), 500
@@ -127,7 +131,6 @@ def serve_thumbnail(filename):
 
 @api_bp.route('/images/form-thumbnail/<file_id>')
 def serve_form_thumbnail(file_id):
-    """Serve a thumbnail for a Google Form-uploaded image via Drive."""
     if 'user' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
 
@@ -135,18 +138,18 @@ def serve_form_thumbnail(file_id):
         return jsonify({'error': 'Storage service unavailable'}), 503
 
     try:
-        thumb_path, thumb_name = current_app.storage_manager.get_form_thumbnail(file_id)
-        if not thumb_path or not os.path.exists(thumb_path):
+        tp, tn = current_app.storage_manager.get_form_thumbnail(file_id)
+        if not tp or not os.path.exists(tp):
             return jsonify({'error': 'Image not found'}), 404
-        return send_file(thumb_path, mimetype='image/jpeg')
+        return send_file(tp, mimetype='image/jpeg')
     except Exception as e:
         current_app.logger.error(f"Error serving form thumbnail {file_id}: {e}")
         return jsonify({'error': 'Error serving image'}), 500
 
 
+
 @api_bp.route('/images/fullres/<file_id>')
 def serve_fullres(file_id):
-    """Download and serve full-resolution image from Google Drive."""
     if 'user' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
 
@@ -154,20 +157,21 @@ def serve_fullres(file_id):
         return jsonify({'error': 'Storage service unavailable'}), 503
 
     try:
-        temp_path = os.path.join(current_app.config['UPLOAD_FOLDER'], 'full', f"temp_{file_id}.jpg")
+        tmp = os.path.join(current_app.config['UPLOAD_FOLDER'], 'full', f"temp_{file_id}.jpg")  #temp copy, deleted after its sent
 
-        if current_app.storage_manager.download_from_drive(file_id, Path(temp_path)):
-            response = send_file(temp_path, mimetype='image/jpeg')
+        if current_app.storage_manager.download_from_drive(file_id, Path(tmp)):
+            resp = send_file(tmp, mimetype='image/jpeg')
 
-            @response.call_on_close
+
+            @resp.call_on_close  # runs after the response is done sending
             def cleanup():
                 try:
-                    if os.path.exists(temp_path):
-                        os.remove(temp_path)
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
                 except Exception as e:
                     current_app.logger.error(f"Error cleaning up temp file: {e}")
 
-            return response
+            return resp
         else:
             return jsonify({'error': 'Failed to download from Drive'}), 500
 

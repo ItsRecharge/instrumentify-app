@@ -1,5 +1,3 @@
-"""Checkout history and request management."""
-
 import os
 import csv
 from datetime import datetime, timedelta
@@ -8,39 +6,35 @@ from app.utils.file_ops import locked_file_path, atomic_write_csv
 
 
 class CheckoutHistory:
-    """Manage checkout/checkin history logging."""
-    
     FIELDNAMES = [
         'timestamp', 'instrument_uuid', 'student_name', 'student_email',
         'student_id', 'grad_year', 'checkout_term', 'condition_images',
         'action_type', 'admin_notes', 'storage_location', 'local_image_paths',
         'cloud_file_ids'
     ]
-    
+
     def __init__(self, csv_file):
         self.csv_file = csv_file
         self._ensure_file_exists()
-    
+
     def _ensure_file_exists(self):
-        """Create CSV file if it doesn't exist."""
         with locked_file_path(self.csv_file):
             if not os.path.exists(self.csv_file):
                 with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
-                    writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-                    writer.writeheader()
-    
+                    w = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                    w.writeheader()
+
     def add_entry(self, instrument_uuid, student_name, student_email='',
                   student_id='', grad_year='', checkout_term='', condition_images='',
                   action_type='checkout', admin_notes='', storage_location='unknown',
                   local_image_paths='', cloud_file_ids=''):
-        """Add checkout/checkin event to history."""
         with locked_file_path(self.csv_file):
             with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-                writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                w = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
                 if f.tell() == 0:
-                    writer.writeheader()
-                writer.writerow({
-                    'timestamp': datetime.now().isoformat(),
+                    w.writeheader()
+                w.writerow({
+                    'timestamp': datetime.now().isoformat(),  #local time not utc
                     'instrument_uuid': instrument_uuid,
                     'student_name': student_name,
                     'student_email': student_email,
@@ -54,23 +48,21 @@ class CheckoutHistory:
                     'local_image_paths': local_image_paths,
                     'cloud_file_ids': cloud_file_ids,
                 })
-    
+
     def get_by_instrument(self, instrument_uuid):
-        """Get checkout history for specific instrument."""
-        history = []
+        hist = []
         try:
             with locked_file_path(self.csv_file):
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
-                        if row.get('instrument_uuid') == instrument_uuid:
-                            history.append(row)
+                    rdr = csv.DictReader(f)
+                    for row in rdr:
+                        if row.get('instrument_uuid') == instrument_uuid:  # full scan but the history csv is small
+                            hist.append(row)
         except FileNotFoundError:
             pass
-        return history
-    
+        return hist
+
     def get_all(self):
-        """Get all history entries."""
         try:
             with locked_file_path(self.csv_file):
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
@@ -79,32 +71,32 @@ class CheckoutHistory:
             return []
 
     def rename_uuid(self, old_uuid, new_uuid):
-        """Rewrite every history row's instrument_uuid from old_uuid to new_uuid."""
         if not old_uuid or not new_uuid or old_uuid == new_uuid:
             return 0
-        renamed = 0
+        n = 0
         with locked_file_path(self.csv_file):
             if not os.path.exists(self.csv_file):
                 return 0
             rows = []
             with open(self.csv_file, 'r', encoding='utf-8') as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    if (row.get('instrument_uuid') or '').strip() == old_uuid:
+                rdr = csv.DictReader(f)
+                for row in rdr:
+                    if (row.get('instrument_uuid') or '').strip() == old_uuid:  # keeps history attached when a uuid gets edited
                         row['instrument_uuid'] = new_uuid
-                        renamed += 1
+                        n += 1
+
                     rows.append(row)
-            if renamed:
+            if n:
                 atomic_write_csv(self.csv_file, self.FIELDNAMES, rows)
-        return renamed
+
+        return n
 
     def log_checkout(self, uuid, student_name, student_email='', student_id='', grad_year='', checkout_term='', condition_out='', admin_user='Unknown', admin_notes=''):
-        """Compatibility helper for manual checkout logging."""
-        note_parts = [admin_notes or f'Manual checkout - {checkout_term or "Unknown"}']
+        bits = [admin_notes or f'Manual checkout - {checkout_term or "Unknown"}']
         if condition_out:
-            note_parts.append(f'Condition out: {condition_out}')
-        note_parts.append(f'Admin: {admin_user}')
-        composed_notes = ' | '.join([p for p in note_parts if p])
+            bits.append(f'Condition out: {condition_out}')
+        bits.append(f'Admin: {admin_user}')
+        notes = ' | '.join([p for p in bits if p])  # notes = ' | '.join(bits)
         self.add_entry(
             instrument_uuid=uuid,
             student_name=student_name,
@@ -114,7 +106,7 @@ class CheckoutHistory:
             checkout_term=checkout_term,
             condition_images='',
             action_type='checkout',
-            admin_notes=composed_notes,
+            admin_notes=notes,
             storage_location='unknown',
             local_image_paths='',
             cloud_file_ids='',
@@ -122,97 +114,84 @@ class CheckoutHistory:
 
 
 class SignupCodeManager:
-    """Manage time-limited signup codes."""
-    
     FIELDNAMES = ['code', 'expires_at', 'used', 'created_at']
-    
+
     def __init__(self, csv_file, expiration_minutes=60):
         self.csv_file = csv_file
         self.expiration_minutes = expiration_minutes
         self._ensure_file_exists()
-    
+
     def _ensure_file_exists(self):
-        """Create CSV file if it doesn't exist."""
         with locked_file_path(self.csv_file):
             if not os.path.exists(self.csv_file):
                 with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
-                    writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-                    writer.writeheader()
-    
+                    w = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                    w.writeheader()
+
+
     def _generate_code(self):
-        """Generate random 6-character alphanumeric code."""
         import string
-        chars = string.ascii_uppercase + string.digits
-        return ''.join(secrets.choice(chars) for _ in range(6))
-    
+        alphabet = string.ascii_uppercase + string.digits
+        return ''.join(secrets.choice(alphabet) for _ in range(6))  # return ''.join(random.choice(alphabet) for _ in range(6))
+
+
     def create(self):
-        """
-        Create new signup code.
-        
-        Returns:
-            Tuple of (code, expires_at_iso)
-        """
-        expires_at = datetime.now() + timedelta(minutes=self.expiration_minutes)
+        exp = datetime.now() + timedelta(minutes=self.expiration_minutes)
+
 
         with locked_file_path(self.csv_file):
-            existing_codes = set()
+            taken = set()
             if os.path.exists(self.csv_file):
                 try:
                     with open(self.csv_file, 'r', encoding='utf-8') as f:
-                        reader = csv.DictReader(f)
-                        for row in reader:
-                            stored = (row.get('code') or '').strip().upper()
-                            if stored:
-                                existing_codes.add(stored)
+                        rdr = csv.DictReader(f)
+                        for row in rdr:
+                            c = (row.get('code') or '').strip().upper()
+                            if c:
+                                taken.add(c)
                 except FileNotFoundError:
                     pass
 
             code = None
-            for _ in range(10):
-                candidate = self._generate_code().upper()
-                if candidate not in existing_codes:
-                    code = candidate
+            for _ in range(10):  # 10 tries is plenty, 36^6 codes
+                cand = self._generate_code().upper()
+
+                if cand not in taken:
+                    code = cand
                     break
 
             if not code:
                 raise RuntimeError('Could not generate a unique sign-up code')
 
             with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-                writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                w = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
                 if f.tell() == 0:
-                    writer.writeheader()
-                writer.writerow({
+                    w.writeheader()
+                w.writerow({
                     'code': code,
-                    'expires_at': expires_at.isoformat(),
+                    'expires_at': exp.isoformat(),
                     'used': 'No',
                     'created_at': datetime.now().isoformat(),
                 })
 
-        return code, expires_at.isoformat()
-    
+        return code, exp.isoformat()
+
     def validate(self, code):
-        """
-        Validate signup code (case-insensitive).
-        
-        Returns:
-            Tuple of (is_valid: bool, message: str)
-        """
-        # Normalize code to uppercase for case-insensitive comparison
         code = code.strip().upper() if code else ''
-        
+
         try:
             with locked_file_path(self.csv_file):
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
-                        stored_code = (row.get('code') or '').strip().upper()
-                        if stored_code == code:
-                            if row.get('used', 'No').lower() == 'yes':
+                    rdr = csv.DictReader(f)
+                    for row in rdr:
+                        sc = (row.get('code') or '').strip().upper()
+                        if sc == code:
+                            if row.get('used', 'No').lower() == 'yes':  # used codes stay in the file, just flagged
                                 return False, "Code already used"
 
                             try:
-                                expires_at = datetime.fromisoformat(row.get('expires_at', ''))
-                                if datetime.now() > expires_at:
+                                exp = datetime.fromisoformat(row.get('expires_at', ''))
+                                if datetime.now() > exp:
                                     return False, "Code expired"
                             except ValueError:
                                 return False, "Invalid code format"
@@ -222,41 +201,41 @@ class SignupCodeManager:
                     return False, "Code not found (codes are not case-sensitive)"
         except FileNotFoundError:
             return False, "No codes generated yet"
-    
+
+
     def mark_used(self, code):
-        """Mark signup code as used (case-insensitive)."""
         code = code.strip().upper() if code else ''
-        
+
         try:
             with locked_file_path(self.csv_file):
                 rows = []
-                fieldnames = self.FIELDNAMES
+                cols = self.FIELDNAMES
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    fieldnames = reader.fieldnames or self.FIELDNAMES
-                    for row in reader:
-                        stored_code = (row.get('code') or '').strip().upper()
-                        if stored_code == code:
+                    rdr = csv.DictReader(f)
+                    cols = rdr.fieldnames or self.FIELDNAMES  # keep whatever columns the file already has
+                    for row in rdr:
+                        sc = (row.get('code') or '').strip().upper()
+                        if sc == code:
                             row['used'] = 'Yes'
                         rows.append(row)
 
-                atomic_write_csv(self.csv_file, fieldnames, rows)
+                atomic_write_csv(self.csv_file, cols, rows)
         except Exception as e:
-            print(f"Error marking code as used: {e}")
-    
+            print(f"Error marking code as used: {e}")  # should be logging not print
+
+
     def get_active_codes(self):
-        """Get all unused, non-expired signup codes."""
-        codes = []
+        out = []
         try:
             with locked_file_path(self.csv_file):
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
+                    rdr = csv.DictReader(f)
+                    for row in rdr:
                         if row.get('used', 'No').lower() == 'no':
                             try:
-                                expires_at = datetime.fromisoformat(row.get('expires_at', ''))
-                                if datetime.now() <= expires_at:
-                                    codes.append({
+                                exp = datetime.fromisoformat(row.get('expires_at', ''))
+                                if datetime.now() <= exp:  # if datetime.now() < exp:
+                                    out.append({
                                         'code': row.get('code'),
                                         'expires_at': row.get('expires_at'),
                                         'created_at': row.get('created_at'),
@@ -265,57 +244,54 @@ class SignupCodeManager:
                                 pass
         except FileNotFoundError:
             pass
-        return codes
+        return out
 
 
 class CheckoutRequestTracker:
-    """Track processed checkout requests to prevent reprocessing."""
-
     FIELDNAMES = ['row_number', 'status', 'comment', 'processed_at']
+
 
     def __init__(self, csv_file):
         self.csv_file = csv_file
         self._ensure_file_exists()
 
+
     def _ensure_file_exists(self):
-        """Create CSV file if it doesn't exist."""
         with locked_file_path(self.csv_file):
             if not os.path.exists(self.csv_file):
                 with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
-                    writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-                    writer.writeheader()
+                    w = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                    w.writeheader()
 
     def get_all_statuses(self):
-        """Load all processed checkout statuses."""
-        statuses = {}
+        st = {}
         try:
             with locked_file_path(self.csv_file):
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
+                    rdr = csv.DictReader(f)
+                    for row in rdr:
                         try:
-                            row_num = int(row.get('row_number', '').strip())
-                            statuses[row_num] = row
+                            rn = int(row.get('row_number', '').strip())
+                            st[rn] = row
                         except (TypeError, ValueError):
                             continue
         except FileNotFoundError:
             pass
-        return statuses
+        return st
 
     def save_status(self, row_number, status, comment=''):
-        """Save checkout request status. Updates existing entry or creates new one."""
         with locked_file_path(self.csv_file):
-            existing_statuses = self.get_all_statuses()
+            existing_st = self.get_all_statuses()
 
-            if row_number in existing_statuses:
+            if row_number in existing_st:
                 rows = []
                 try:
                     with open(self.csv_file, 'r', encoding='utf-8') as f:
-                        reader = csv.DictReader(f)
-                        for row in reader:
+                        rdr = csv.DictReader(f)
+                        for row in rdr:
                             try:
-                                row_num = int(row.get('row_number', '').strip())
-                                if row_num == row_number:
+                                rn = int(row.get('row_number', '').strip())
+                                if rn == row_number:
                                     row['status'] = status
                                     row['comment'] = comment
                                     row['processed_at'] = datetime.now().isoformat()
@@ -328,10 +304,10 @@ class CheckoutRequestTracker:
                     print(f"Error updating status: {e}")
             else:
                 with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-                    writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                    w = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
                     if f.tell() == 0:
-                        writer.writeheader()
-                    writer.writerow({
+                        w.writeheader()
+                    w.writerow({
                         'row_number': row_number,
                         'status': status,
                         'comment': comment,
@@ -339,72 +315,63 @@ class CheckoutRequestTracker:
                     })
 
     def try_transition_to(self, row_number, status, comment=''):
-        """
-        Atomically transition a request to a new status if it has not been finalized.
-
-        Returns:
-            (changed: bool, existing_status: str)
-        """
         with locked_file_path(self.csv_file):
-            existing_statuses = self.get_all_statuses()
-            existing = existing_statuses.get(row_number)
-            existing_status = (existing or {}).get('status', '')
+            existing_st = self.get_all_statuses()
+            cur = existing_st.get(row_number)
+            prev = (cur or {}).get('status', '')
 
-            if existing_status in ('approved', 'denied'):
-                return False, existing_status
+            if prev in ('approved', 'denied'):
+                return False, prev
 
             self.save_status(row_number, status, comment)
-            return True, existing_status
+            return True, prev
 
 
-class RenewalRequestTracker:
-    """Track processed renewal requests to prevent reprocessing."""
-
+class RenewalRequestTracker:  # copy of the checkout one, should merge these
     FIELDNAMES = ['row_number', 'status', 'comment', 'processed_at']
+
 
     def __init__(self, csv_file):
         self.csv_file = csv_file
         self._ensure_file_exists()
 
     def _ensure_file_exists(self):
-        """Create CSV file if it doesn't exist."""
         with locked_file_path(self.csv_file):
             if not os.path.exists(self.csv_file):
                 with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
-                    writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-                    writer.writeheader()
+                    w = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                    w.writeheader()
 
     def get_all_statuses(self):
-        """Load all processed renewal statuses."""
-        statuses = {}
+        st = {}
         try:
             with locked_file_path(self.csv_file):
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
+                    rdr = csv.DictReader(f)
+                    for row in rdr:
                         try:
-                            row_num = int(row.get('row_number', '').strip())
-                            statuses[row_num] = row
+                            rn = int(row.get('row_number', '').strip())
+                            st[rn] = row
                         except (TypeError, ValueError):
                             continue
         except FileNotFoundError:
             pass
-        return statuses
+        return st
+
 
     def save_status(self, row_number, status, comment=''):
-        """Save renewal request status. Updates existing entry or creates new one."""
         with locked_file_path(self.csv_file):
-            existing_statuses = self.get_all_statuses()
+            existing_st = self.get_all_statuses()
 
-            if row_number in existing_statuses:
+            if row_number in existing_st:
                 rows = []
                 try:
                     with open(self.csv_file, 'r', encoding='utf-8') as f:
-                        reader = csv.DictReader(f)
-                        for row in reader:
+                        rdr = csv.DictReader(f)
+                        for row in rdr:
                             try:
-                                row_num = int(row.get('row_number', '').strip())
-                                if row_num == row_number:
+                                rn = int(row.get('row_number', '').strip())
+                                if rn == row_number:
                                     row['status'] = status
                                     row['comment'] = comment
                                     row['processed_at'] = datetime.now().isoformat()
@@ -417,10 +384,10 @@ class RenewalRequestTracker:
                     print(f"Error updating status: {e}")
             else:
                 with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-                    writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
+                    w = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
                     if f.tell() == 0:
-                        writer.writeheader()
-                    writer.writerow({
+                        w.writeheader()
+                    w.writerow({
                         'row_number': row_number,
                         'status': status,
                         'comment': comment,
@@ -428,19 +395,13 @@ class RenewalRequestTracker:
                     })
 
     def try_transition_to(self, row_number, status, comment=''):
-        """
-        Atomically transition a renewal request to a new status if not finalized.
-
-        Returns:
-            (changed: bool, existing_status: str)
-        """
         with locked_file_path(self.csv_file):
-            existing_statuses = self.get_all_statuses()
-            existing = existing_statuses.get(row_number)
-            existing_status = (existing or {}).get('status', '')
+            existing_st = self.get_all_statuses()
+            cur = existing_st.get(row_number)
+            prev = (cur or {}).get('status', '')
 
-            if existing_status in ('approved', 'denied'):
-                return False, existing_status
+            if prev in ('approved', 'denied'):
+                return False, prev
 
             self.save_status(row_number, status, comment)
-            return True, existing_status
+            return True, prev

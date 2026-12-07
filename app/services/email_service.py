@@ -1,5 +1,3 @@
-"""Email notification service."""
-
 import csv
 import logging
 import os
@@ -12,102 +10,79 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from app.utils.file_ops import locked_file_path, atomic_write_csv, atomic_write_lines
 
-# Warn when this many emails have been sent today (Gmail free limit ~500/day)
-_DAILY_SEND_WARN_THRESHOLD = 400
+_DAILY_SEND_WARN_THRESHOLD = 400  # gmail cuts you off around 500
 
-# SMTP socket timeout per connection attempt. Two attempts × this = worst-case
-# wait for a request thread, plus retry backoff.
-_SMTP_TIMEOUT_SECONDS = 30
+_SMTP_TIMEOUT_SECONDS = 30  #x2 attempts = worst case wait
 
 
 class EmailService:
-    """Handle email notifications for checkout requests."""
-
     def __init__(self, config, app_name):
-        # Keep a live reference to app.config so runtime toggle changes are respected
         self.config = config
         self.host = config.get('EMAIL_HOST', '')
         self.port = config.get('EMAIL_PORT', 587)
         self.address = config.get('EMAIL_ADDRESS', '')
         self.password = config.get('EMAIL_PASSWORD', '')
         self.app_name = app_name
-        self.app_url = config.get('APP_URL', 'https://your-domain.com')
+        self.app_url = config.get('APP_URL', 'https://your-domain.com')  # only for links in the emails
         self.logger = logging.getLogger('email')
-        # {date_iso: count} — tracks emails sent today for rate-limit warnings.
-        # Mutated under _send_lock so concurrent sends from threaded handlers
-        # can't lose increments or read a torn dict.
         self._daily_counts: dict = {}
         self._send_lock = threading.Lock()
 
     def _track_send(self) -> int:
-        """Increment today's send count and warn if approaching the daily limit."""
         with self._send_lock:
-            today = date.today().isoformat()
-            count = self._daily_counts.get(today, 0) + 1
-            self._daily_counts = {today: count}  # Drop stale dates
-        if count >= _DAILY_SEND_WARN_THRESHOLD:
+            tday = date.today().isoformat()
+            n = self._daily_counts.get(tday, 0) + 1
+            self._daily_counts = {tday: n}  # only keep today
+        if n >= _DAILY_SEND_WARN_THRESHOLD:
             self.logger.warning(
-                f"Daily SMTP send count is {count} — approaching the ~500/day Gmail limit. "
+                f"Daily SMTP send count is {n} — approaching the ~500/day Gmail limit. "
                 "Consider switching to a transactional email provider."
             )
-        return count
+        return n
 
     def _send_message_with_retry(self, msg, max_attempts: int = 2) -> bool:
-        """Send msg via SMTP, retrying once on transient connection errors.
-
-        Catches socket-level timeouts in addition to smtplib disconnect errors
-        so a slow Gmail handshake doesn't propagate uncaught on the first try.
-        Total worst-case wallclock is bounded: max_attempts × _SMTP_TIMEOUT_SECONDS
-        plus a single backoff sleep between attempts.
-        """
-        # Includes socket.timeout (== TimeoutError on Py3.10+) so a tripped
-        # SMTP socket timeout actually retries instead of raising on attempt 1.
-        transient_exceptions = (
+        retryable = (
             smtplib.SMTPServerDisconnected,
             smtplib.SMTPConnectError,
             ConnectionError,
             TimeoutError,
             socket.timeout,
-            socket.gaierror,  # DNS hiccup — usually transient
-            OSError,  # broad net for low-level network stack failures
+            socket.gaierror,
+            OSError,  #oserror covers most of these anyway
         )
-        last_exc = None
-        for attempt in range(max_attempts):
+        last_err = None
+        for i in range(max_attempts):
             try:
-                with smtplib.SMTP(self.host, self.port, timeout=_SMTP_TIMEOUT_SECONDS) as server:
-                    server.starttls()
-                    server.login(self.address, self.password)
-                    server.send_message(msg)
+                with smtplib.SMTP(self.host, self.port, timeout=_SMTP_TIMEOUT_SECONDS) as smtp:
+                    smtp.starttls()  # port 587
+                    smtp.login(self.address, self.password)
+                    smtp.send_message(msg)
                 self._track_send()
                 return True
-            except smtplib.SMTPRecipientsRefused as e:
-                # Hard bounce — don't retry, log the bad addresses
+            except smtplib.SMTPRecipientsRefused as e:  # bad address, retrying wont help
                 self.logger.warning(f"Hard bounce — recipients refused: {list(e.recipients.keys())}")
                 raise
-            except smtplib.SMTPAuthenticationError:
-                # Bad credentials — never going to succeed by retrying.
+            except smtplib.SMTPAuthenticationError:  #wrong app password, dont retry
                 raise
             except smtplib.SMTPResponseException as e:
-                # 4xx = transient, 5xx = permanent
-                if e.smtp_code and e.smtp_code < 500 and attempt < max_attempts - 1:
-                    last_exc = e
-                    time.sleep(2 ** attempt)
+                if e.smtp_code and e.smtp_code < 500 and i < max_attempts - 1:  # 4xx = try again, 5xx = give up
+                    last_err = e
+                    time.sleep(2 ** i)
                     continue
                 raise
-            except transient_exceptions as e:
-                last_exc = e
-                if attempt < max_attempts - 1:
-                    time.sleep(2 ** attempt)
+            except retryable as e:
+                last_err = e
+                if i < max_attempts - 1:
+                    time.sleep(2 ** i)
                     continue
-                # Final attempt failed — fall through to the raise below.
-        if last_exc:
-            raise last_exc
+        if last_err:
+            raise last_err
         return False
 
+
     def _send_plain(self, recipient_email, subject, body):
-        """Send a plain-text email. Raises on failure."""
         if not self.config.get('EMAIL_ENABLED'):
-            raise RuntimeError('Email is not enabled')
+            raise RuntimeError('Email is not enabled')  # invite route catches this
         msg = MIMEMultipart('alternative')
         msg['Subject'] = subject
         msg['From'] = self.address
@@ -115,9 +90,9 @@ class EmailService:
         msg.attach(MIMEText(body, 'plain'))
         self._send_message_with_retry(msg)
 
+
     def _get_admin_email_html(self, student_name, student_id, grad_year, checkout_term, 
                               instrument_brand, instrument_type, uuid):
-        """Generate HTML email content for admin notifications."""
         return f"""
 <!DOCTYPE html>
 <html lang="en">
@@ -240,19 +215,19 @@ class EmailService:
 <body>
     <div class="email-container">
         <div class="header">
-            <h1>🎵 New Checkout Request</h1>
+            <h1>New Checkout Request</h1>
             <p style="margin: 10px 0 0 0; opacity: 0.9;">Action Required</p>
         </div>
         
         <div class="content">
-            <div class="urgency-badge">⚠️ Requires Your Attention</div>
+            <div class="urgency-badge">Requires Your Attention</div>
             
             <p>A new instrument checkout request has been submitted and requires your approval.</p>
             
             <div class="divider"></div>
             
             <div class="section">
-                <div class="section-title">👤 Student Information</div>
+                <div class="section-title">Student Information</div>
                 <div class="info-grid">
                     <div class="info-row">
                         <div class="info-label">Name</div>
@@ -274,7 +249,7 @@ class EmailService:
             </div>
             
             <div class="section">
-                <div class="section-title">🎸 Instrument Requested</div>
+                <div class="section-title">Instrument Requested</div>
                 <div class="info-grid">
                     <div class="info-row">
                         <div class="info-label">Make</div>
@@ -305,75 +280,72 @@ class EmailService:
 </body>
 </html>
 """
-    
+
+
     def send_admin_notification(self, admin_emails, request_data):
-        """Send notification to admins about new checkout request."""
         if not self.config.get('EMAIL_ENABLED', False):
             self.logger.warning("Email notifications disabled")
             return False
-        
+
         self.logger.info("="*60)
         self.logger.info("SENDING ADMIN NOTIFICATION EMAIL")
         self.logger.info("="*60)
-        
+
         try:
             if not admin_emails:
                 self.logger.error("No admin emails found")
                 return False
-            
+
             self.logger.info(f"Target admin emails: {admin_emails}")
-            
-            # Build email content
-            student_name = request_data.get('student_name', 'Unknown')
-            instrument_brand = request_data.get('instrument_brand', 'N/A')
-            instrument_type = request_data.get('instrument_type', 'N/A')
-            uuid = request_data.get('uuid', 'N/A')
-            checkout_term = request_data.get('checkout_term', 'N/A')
-            grad_year = request_data.get('grad_year', 'N/A')
-            student_id = request_data.get('student_id', 'N/A')
-            
-            subject = f"New Checkout Request: {student_name} - {instrument_brand} {instrument_type}"
-            self.logger.debug(f"Email subject: {subject}")
-            
-            # Generate HTML content
-            html_body = self._get_admin_email_html(
-                student_name, student_id, grad_year, checkout_term,
-                instrument_brand, instrument_type, uuid
+
+            name = request_data.get('student_name', 'Unknown')
+            brand = request_data.get('instrument_brand', 'N/A')
+            itype = request_data.get('instrument_type', 'N/A')
+            uid = request_data.get('uuid', 'N/A')
+            term = request_data.get('checkout_term', 'N/A')
+            gyear = request_data.get('grad_year', 'N/A')
+            sid = request_data.get('student_id', 'N/A')
+
+            subj = f"New Checkout Request: {name} - {brand} {itype}"
+            self.logger.debug(f"Email subject: {subj}")
+
+            html = self._get_admin_email_html(  #html version, plain text is below
+                name, sid, gyear, term,
+                brand, itype, uid
             )
-            
-            # Create message with both plain text and HTML alternatives
+
             msg = MIMEMultipart('alternative')
             msg['From'] = self.address
             msg['To'] = ', '.join(admin_emails)
-            msg['Subject'] = subject
-            
-            # Plain text fallback
-            plain_text = f"""
+            msg['Subject'] = subj
+
+            txt = f"""
 A new instrument checkout request has been submitted and requires your approval.
 
 STUDENT INFORMATION:
-- Name: {student_name}
-- Student ID: {student_id}
-- Graduation Year: {grad_year}
-- Checkout Term: {checkout_term}
+- Name: {name}
+- Student ID: {sid}
+- Graduation Year: {gyear}
+- Checkout Term: {term}
 
 INSTRUMENT REQUESTED:
-- Make: {instrument_brand}
-- Model: {instrument_type}
-- UUID/Barcode: {uuid}
+- Make: {brand}
+- Model: {itype}
+- UUID/Barcode: {uid}
 
 Please log in to Instrumentify to approve or deny this request.
 Visit: {self.app_url}/admin/dashboard
 
 This is an automated notification from {self.app_name}.
 """
-            
-            msg.attach(MIMEText(plain_text, 'plain'))
-            msg.attach(MIMEText(html_body, 'html'))
-            
+
+            msg.attach(MIMEText(txt, 'plain'))
+            msg.attach(MIMEText(html, 'html'))
+
+
             self.logger.info(f"Sending admin notification via {self.host}:{self.port}")
             self._send_message_with_retry(msg)
-            self.logger.info(f"✓ Email notification sent to {len(admin_emails)} admin(s)")
+            self.logger.info(f"Email notification sent to {len(admin_emails)} admin(s)")
             self.logger.info("="*60)
             return True
 
@@ -387,8 +359,8 @@ This is an automated notification from {self.app_name}.
             self.logger.error("="*60, exc_info=True)
             return False
 
+
     def send_admin_daily_summary(self, admin_emails, requests, summary_date):
-        """Send a single daily summary email to admins with all new requests."""
         if not self.config.get('EMAIL_ENABLED', False):
             self.logger.warning("Email notifications disabled")
             return False
@@ -397,28 +369,28 @@ This is an automated notification from {self.app_name}.
             self.logger.error("No admin emails found for daily summary")
             return False
 
-        if not requests:
+        if not requests:  # nothing new, dont send an empty one
             self.logger.info("No requests to include in daily summary")
             return False
 
-        date_str = summary_date.strftime('%B %d, %Y') if hasattr(summary_date, 'strftime') else str(summary_date)
-        subject = f"Daily Checkout Summary - {date_str} ({len(requests)} new)"
+        ds = summary_date.strftime('%B %d, %Y') if hasattr(summary_date, 'strftime') else str(summary_date)  # sometimes its already a string
+        subj = f"Daily Checkout Summary - {ds} ({len(requests)} new)"
 
-        rows_html = "".join([
+        rows = "".join([  # one table row per request
             f"""
                 <tr>
-                    <td style='padding:8px;border-bottom:1px solid #eee;'>{req.get('student_name','')}</td>
-                    <td style='padding:8px;border-bottom:1px solid #eee;'>{req.get('student_id','')}</td>
-                    <td style='padding:8px;border-bottom:1px solid #eee;'>{req.get('grad_year','')}</td>
-                    <td style='padding:8px;border-bottom:1px solid #eee;'>{req.get('checkout_term','')}</td>
-                    <td style='padding:8px;border-bottom:1px solid #eee;'>{req.get('instrument_brand','')}</td>
-                    <td style='padding:8px;border-bottom:1px solid #eee;'>{req.get('instrument_type','')}</td>
-                    <td style='padding:8px;border-bottom:1px solid #eee;font-family:monospace;'>{req.get('uuid','')}</td>
+                    <td style='padding:8px;border-bottom:1px solid #eee;'>{r.get('student_name','')}</td>
+                    <td style='padding:8px;border-bottom:1px solid #eee;'>{r.get('student_id','')}</td>
+                    <td style='padding:8px;border-bottom:1px solid #eee;'>{r.get('grad_year','')}</td>
+                    <td style='padding:8px;border-bottom:1px solid #eee;'>{r.get('checkout_term','')}</td>
+                    <td style='padding:8px;border-bottom:1px solid #eee;'>{r.get('instrument_brand','')}</td>
+                    <td style='padding:8px;border-bottom:1px solid #eee;'>{r.get('instrument_type','')}</td>
+                    <td style='padding:8px;border-bottom:1px solid #eee;font-family:monospace;'>{r.get('uuid','')}</td>
                 </tr>
-            """ for req in requests
+            """ for r in requests
         ])
 
-        html_body = f"""
+        html = f"""
 <!DOCTYPE html>
 <html lang=\"en\">
 <head>
@@ -442,7 +414,7 @@ This is an automated notification from {self.app_name}.
     <div class=\"email-container\">
         <div class=\"header\">
             <h1>Daily Checkout Summary</h1>
-            <p>{date_str} · {len(requests)} new request(s)</p>
+            <p>{ds} · {len(requests)} new request(s)</p>
         </div>
         <div class=\"content\">
             <p>The following checkout requests were submitted today. Review them in the admin dashboard.</p>
@@ -459,7 +431,7 @@ This is an automated notification from {self.app_name}.
                     </tr>
                 </thead>
                 <tbody>
-                    {rows_html}
+                    {rows}
                 </tbody>
             </table>
             <a href=\"{self.app_url}/admin/dashboard\" style=\"display:inline-block;margin-top:14px;padding:12px 18px;background-color:#2563eb;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;\">Open Dashboard</a>
@@ -473,65 +445,63 @@ This is an automated notification from {self.app_name}.
 </html>
 """
 
-        plain_lines = [
-            f"Daily Checkout Summary - {date_str}",
+        lines = [
+            f"Daily Checkout Summary - {ds}",
             f"New requests: {len(requests)}",
             "",
         ]
-        for req in requests:
-            plain_lines.append(
-                f"- {req.get('student_name','Unknown')} | ID {req.get('student_id','')} | {req.get('grad_year','')} | {req.get('checkout_term','')} | {req.get('instrument_brand','')} {req.get('instrument_type','')} | UUID {req.get('uuid','')}"
+        for r in requests:
+            lines.append(
+                f"- {r.get('student_name','Unknown')} | ID {r.get('student_id','')} | {r.get('grad_year','')} | {r.get('checkout_term','')} | {r.get('instrument_brand','')} {r.get('instrument_type','')} | UUID {r.get('uuid','')}"
             )
-        plain_lines.append("")
-        plain_lines.append(f"Review: {self.app_url}/admin/dashboard")
-        plain_text = "\n".join(plain_lines)
+        lines.append("")
+        lines.append(f"Review: {self.app_url}/admin/dashboard")
+        txt = "\n".join(lines)
 
         try:
             msg = MIMEMultipart('alternative')
             msg['From'] = self.address
             msg['To'] = ', '.join(admin_emails)
-            msg['Subject'] = subject
-            msg.attach(MIMEText(plain_text, 'plain'))
-            msg.attach(MIMEText(html_body, 'html'))
+            msg['Subject'] = subj
+
+            msg.attach(MIMEText(txt, 'plain'))
+            msg.attach(MIMEText(html, 'html'))
 
             self._send_message_with_retry(msg)
-            self.logger.info(f"✓ Daily summary sent to {len(admin_emails)} admin(s)")
+            self.logger.info(f"Daily summary sent to {len(admin_emails)} admin(s)")
             return True
         except Exception as e:
             self.logger.error("Failed to send daily summary", exc_info=True)
             self.logger.error(f"Error message: {e}")
             return False
-    
+
     def _get_student_email_html(self, student_name, instrument_brand, instrument_type, uuid, status, reason=''):
-        """Generate HTML email content for student notifications."""
         if status == 'approved':
-            status_color = '#28a745'
-            status_icon = '✓'
-            status_text = 'APPROVED'
-            content = f"""
+            color = '#28a745'
+            st_text = 'APPROVED'  # green header
+            blurb = f"""
             <p>Good news! Your instrument checkout request has been <strong>APPROVED</strong>.</p>
             <p>You may pick up your instrument from the music department. Please bring your student ID.</p>
             """
         else:
-            status_color = '#dc3545'
-            status_icon = '✗'
-            status_text = 'DENIED'
-            content = f"""
+            color = '#dc3545'
+            st_text = 'DENIED'
+            blurb = f"""
             <p>We're sorry, but your instrument checkout request has been <strong>DENIED</strong>.</p>
             {'<p><strong>Reason:</strong> ' + reason + '</p>' if reason else '<p>If you have questions, please contact the music department.</p>'}
             """
 
-        checkout_form_url = self.config.get('STUDENT_CHECKOUT_FORM_URL', '')
-        renewal_form_url = self.config.get('STUDENT_RENEWAL_FORM_URL', '')
-        form_buttons_html = ''
-        if status == 'denied' and (checkout_form_url or renewal_form_url):
-            btns = []
-            if checkout_form_url:
-                btns.append(f'<a href="{checkout_form_url}" style="display:inline-block;margin:8px 6px;padding:10px 20px;background:#28a745;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold;">Submit a New Checkout Request</a>')
-            if renewal_form_url:
-                btns.append(f'<a href="{renewal_form_url}" style="display:inline-block;margin:8px 6px;padding:10px 20px;background:#007bff;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold;">Submit a Renewal Request</a>')
-            form_buttons_html = '<div style="text-align:center;margin-top:24px;">' + ''.join(btns) + '</div>'
-        
+        co_form = self.config.get('STUDENT_CHECKOUT_FORM_URL', '')
+        ren_form = self.config.get('STUDENT_RENEWAL_FORM_URL', '')
+        btns_html = ''
+        if status == 'denied' and (co_form or ren_form):  # form links only on a denial
+            bl = []
+            if co_form:
+                bl.append(f'<a href="{co_form}" style="display:inline-block;margin:8px 6px;padding:10px 20px;background:#28a745;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold;">Submit a New Checkout Request</a>')
+            if ren_form:
+                bl.append(f'<a href="{ren_form}" style="display:inline-block;margin:8px 6px;padding:10px 20px;background:#007bff;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold;">Submit a Renewal Request</a>')
+            btns_html = '<div style="text-align:center;margin-top:24px;">' + ''.join(bl) + '</div>'
+
         return f"""
 <!DOCTYPE html>
 <html lang="en">
@@ -556,7 +526,7 @@ This is an automated notification from {self.app_name}.
             overflow: hidden;
         }}
         .header {{
-            background: linear-gradient(135deg, {status_color} 0%, {status_color}dd 100%);
+            background: linear-gradient(135deg, {color} 0%, {color}dd 100%);
             color: white;
             padding: 30px 20px;
             text-align: center;
@@ -585,7 +555,7 @@ This is an automated notification from {self.app_name}.
         .section-title {{
             font-size: 14px;
             font-weight: 700;
-            color: {status_color};
+            color: {color};
             text-transform: uppercase;
             letter-spacing: 0.5px;
             margin-bottom: 12px;
@@ -595,7 +565,7 @@ This is an automated notification from {self.app_name}.
             gap: 12px;
         }}
         .info-row {{
-            border-left: 3px solid {status_color};
+            border-left: 3px solid {color};
             padding-left: 12px;
             padding-top: 6px;
             padding-bottom: 6px;
@@ -634,19 +604,19 @@ This is an automated notification from {self.app_name}.
 <body>
     <div class="email-container">
         <div class="header">
-            <h1>{status_icon} Request {status_text}</h1>
-            <div class="status-badge">{status_text}</div>
+            <h1>Request {st_text}</h1>
+            <div class="status-badge">{st_text}</div>
         </div>
         
         <div class="content">
             <p>Hello {student_name},</p>
             
-            {content}
+            {blurb}
             
             <div class="divider"></div>
             
             <div class="section">
-                <div class="section-title">🎸 Instrument Details</div>
+                <div class="section-title">Instrument Details</div>
                 <div class="info-grid">
                     <div class="info-row">
                         <div class="info-label">Make</div>
@@ -662,7 +632,7 @@ This is an automated notification from {self.app_name}.
                     </div>
                 </div>
             </div>
-            {form_buttons_html}
+            {btns_html}
         </div>
 
         <div class="footer">
@@ -676,65 +646,67 @@ This is an automated notification from {self.app_name}.
 """
 
     def send_student_notification(self, student_email, student_name, instrument_info, status, reason=''):
-        """Send email to student about checkout request status."""
         if not self.config.get('EMAIL_ENABLED', False):
             self.logger.warning("Email notifications disabled")
             return False
-        
+
         if not student_email:
             self.logger.warning(f"No email provided for student {student_name}")
             return False
-        
+
+
         self.logger.info("="*60)
         self.logger.info(f"SENDING STUDENT NOTIFICATION EMAIL ({status.upper()})")
         self.logger.info("="*60)
-        
+
         try:
             self.logger.info(f"Target student: {student_name} <{student_email}>")
-            
-            instrument_brand = instrument_info.get('brand', 'N/A')
-            instrument_type = instrument_info.get('type', 'N/A')
-            uuid = instrument_info.get('uuid', 'N/A')
-            
+
+
+
+            brand = instrument_info.get('brand', 'N/A')
+            itype = instrument_info.get('type', 'N/A')
+            uid = instrument_info.get('uuid', 'N/A')
+
             if status == 'approved':
-                subject = f"✓ Checkout Request Approved - {instrument_brand} {instrument_type}"
-            else:  # denied
-                subject = f"✗ Checkout Request Denied - {instrument_brand} {instrument_type}"
-            
-            self.logger.debug(f"Email subject: {subject}")
-            
-            # Generate HTML content
-            html_body = self._get_student_email_html(
-                student_name, instrument_brand, instrument_type, uuid, status, reason
+                subj = f"Checkout Request Approved - {brand} {itype}"
+            else:
+                subj = f"Checkout Request Denied - {brand} {itype}"
+
+            self.logger.debug(f"Email subject: {subj}")
+
+
+            html = self._get_student_email_html(
+                student_name, brand, itype, uid, status, reason
             )
-            
-            # Plain text fallback
+
+
             if status == 'approved':
-                plain_text = f"""
+                txt = f"""
 Hello {student_name},
 
 Good news! Your instrument checkout request has been APPROVED.
 
 INSTRUMENT DETAILS:
-- Make: {instrument_brand}
-- Model: {instrument_type}
-- UUID/Barcode: {uuid}
+- Make: {brand}
+- Model: {itype}
+- UUID/Barcode: {uid}
 
 You may pick up your instrument from the music department. Please bring your student ID.
 
 Thank you,
 {self.app_name}
 """
-            else:  # denied
-                plain_text = f"""
+            else:
+                txt = f"""
 Hello {student_name},
 
 We're sorry, but your instrument checkout request has been DENIED.
 
 INSTRUMENT REQUESTED:
-- Make: {instrument_brand}
-- Model: {instrument_type}
-- UUID/Barcode: {uuid}
+- Make: {brand}
+- Model: {itype}
+- UUID/Barcode: {uid}
 
 REASON: {reason if reason else 'Not specified'}
 
@@ -743,25 +715,27 @@ If you have questions, please contact the music department.
 Thank you,
 {self.app_name}
 """
-                checkout_form_url = self.config.get('STUDENT_CHECKOUT_FORM_URL', '')
-                renewal_form_url = self.config.get('STUDENT_RENEWAL_FORM_URL', '')
-                if checkout_form_url:
-                    plain_text += f'\nSubmit a new checkout request: {checkout_form_url}'
-                if renewal_form_url:
-                    plain_text += f'\nAlready have an instrument? Submit a renewal: {renewal_form_url}'
-            
-            # Create message with both plain text and HTML alternatives
+                co_form = self.config.get('STUDENT_CHECKOUT_FORM_URL', '')
+                ren_form = self.config.get('STUDENT_RENEWAL_FORM_URL', '')
+                if co_form:
+                    txt += f'\nSubmit a new checkout request: {co_form}'
+
+                if ren_form:
+                    txt += f'\nAlready have an instrument? Submit a renewal: {ren_form}'
+
+
+
             msg = MIMEMultipart('alternative')
             msg['From'] = self.address
             msg['To'] = student_email
-            msg['Subject'] = subject
-            msg.attach(MIMEText(plain_text, 'plain'))
-            msg.attach(MIMEText(html_body, 'html'))
-            
-            
+            msg['Subject'] = subj
+            msg.attach(MIMEText(txt, 'plain'))
+            msg.attach(MIMEText(html, 'html'))
+
+
             self.logger.info(f"Sending student notification to {student_email} ({status})")
             self._send_message_with_retry(msg)
-            self.logger.info(f"✓ Student notification sent to {student_email} ({status})")
+            self.logger.info(f"Student notification sent to {student_email} ({status})")
             self.logger.info("="*60)
             return True
 
@@ -775,22 +749,21 @@ Thank you,
             return False
 
     def _get_return_reminder_html(self, student_name, instrument_brand, instrument_type, uuid, due_date, days_until_due=None):
-        """Generate HTML for return reminder emails."""
-        due_display = due_date.strftime('%B %d, %Y')
+        due_str = due_date.strftime('%B %d, %Y')  # due_date is a date here not a string
 
         if days_until_due is None:
-            status_text = f"Due by {due_display}"
-            intro_text = f"This is a friendly reminder to return your checked-out instrument by <strong>{due_display}</strong>."
+            badge = f"Due by {due_str}"
+            intro = f"This is a friendly reminder to return your checked-out instrument by <strong>{due_str}</strong>."
         elif days_until_due > 0:
-            status_text = f"Due in {days_until_due} day(s)"
-            intro_text = f"Your checked-out instrument is due in <strong>{days_until_due} day(s)</strong> on <strong>{due_display}</strong>."
+            badge = f"Due in {days_until_due} day(s)"
+            intro = f"Your checked-out instrument is due in <strong>{days_until_due} day(s)</strong> on <strong>{due_str}</strong>."
         elif days_until_due == 0:
-            status_text = "Due today"
-            intro_text = f"Your checked-out instrument is <strong>due today</strong> ({due_display})."
+            badge = "Due today"
+            intro = f"Your checked-out instrument is <strong>due today</strong> ({due_str})."
         else:
-            overdue_days = abs(days_until_due)
-            status_text = f"Overdue by {overdue_days} day(s)"
-            intro_text = f"Your checked-out instrument is <strong>overdue by {overdue_days} day(s)</strong> (due date: <strong>{due_display}</strong>)."
+            late = abs(days_until_due)
+            badge = f"Overdue by {late} day(s)"
+            intro = f"Your checked-out instrument is <strong>overdue by {late} day(s)</strong> (due date: <strong>{due_str}</strong>)."
 
         return f"""
 <!DOCTYPE html>
@@ -903,12 +876,12 @@ Thank you,
 <body>
     <div class="email-container">
         <div class="header">
-            <h1>📅 Return Reminder</h1>
-            <div class="status-badge">{status_text}</div>
+            <h1>Return Reminder</h1>
+            <div class="status-badge">{badge}</div>
         </div>
         <div class="content">
             <p>Hello {student_name},</p>
-            <p>{intro_text}</p>
+            <p>{intro}</p>
             <div class="divider"></div>
             <div class="info-grid">
                 <div class="info-row">
@@ -921,7 +894,7 @@ Thank you,
                 </div>
                 <div class="info-row">
                     <div class="info-label">Due Date</div>
-                    <div class="info-value">{due_display}</div>
+                    <div class="info-value">{due_str}</div>
                 </div>
             </div>
         </div>
@@ -936,7 +909,6 @@ Thank you,
 """
 
     def send_return_reminder(self, student_email, student_name, instrument_info, due_date, days_until_due=None):
-        """Send reminder email when a checkout is due."""
         if not self.config.get('EMAIL_ENABLED', False):
             self.logger.warning("Email notifications disabled")
             return False
@@ -946,60 +918,60 @@ Thank you,
             return False
 
         try:
-            if isinstance(due_date, str):
+            if isinstance(due_date, str):  # str, datetime or date depending on who calls it
                 try:
-                    due_date_obj = datetime.fromisoformat(due_date).date()
+                    due_d = datetime.fromisoformat(due_date).date()
                 except ValueError:
                     self.logger.warning(f"Invalid due date string for reminder: {due_date}")
                     return False
             elif isinstance(due_date, datetime):
-                due_date_obj = due_date.date()
+                due_d = due_date.date()
             elif isinstance(due_date, date):
-                due_date_obj = due_date
+                due_d = due_date
             else:
-                due_date_obj = getattr(due_date, 'date', lambda: None)()
+                due_d = getattr(due_date, 'date', lambda: None)()  # last resort
 
-            if not due_date_obj:
+            if not due_d:
                 self.logger.warning("Unable to parse due date for reminder")
                 return False
 
-            instrument_brand = instrument_info.get('brand', 'N/A')
-            instrument_type = instrument_info.get('type', 'N/A')
-            uuid = instrument_info.get('uuid', 'N/A')
+            brand = instrument_info.get('brand', 'N/A')
+            itype = instrument_info.get('type', 'N/A')
+            uid = instrument_info.get('uuid', 'N/A')
 
-            due_display = due_date_obj.strftime('%B %d, %Y')
+            due_str = due_d.strftime('%B %d, %Y')
             if days_until_due is None:
-                days_until_due = (due_date_obj - datetime.now().date()).days
+                days_until_due = (due_d - datetime.now().date()).days  # negative once its late
 
             if days_until_due > 0:
-                subject = f"Reminder: Return {instrument_brand} {instrument_type} in {days_until_due} day(s)"
-                reminder_intro = f"This is a reminder to return your checked-out instrument in {days_until_due} day(s), by {due_display}."
+                subj = f"Reminder: Return {brand} {itype} in {days_until_due} day(s)"
+                intro = f"This is a reminder to return your checked-out instrument in {days_until_due} day(s), by {due_str}."
             elif days_until_due == 0:
-                subject = f"Due today: Return {instrument_brand} {instrument_type}"
-                reminder_intro = f"This is a reminder that your checked-out instrument is due today ({due_display})."
+                subj = f"Due today: Return {brand} {itype}"
+                intro = f"This is a reminder that your checked-out instrument is due today ({due_str})."
             else:
-                overdue_days = abs(days_until_due)
-                subject = f"Overdue: Return {instrument_brand} {instrument_type}"
-                reminder_intro = f"Your checked-out instrument is overdue by {overdue_days} day(s). It was due on {due_display}."
+                late = abs(days_until_due)
+                subj = f"Overdue: Return {brand} {itype}"
+                intro = f"Your checked-out instrument is overdue by {late} day(s). It was due on {due_str}."
 
-            html_body = self._get_return_reminder_html(
+            html = self._get_return_reminder_html(
                 student_name,
-                instrument_brand,
-                instrument_type,
-                uuid,
-                due_date_obj,
+                brand,
+                itype,
+                uid,
+                due_d,
                 days_until_due=days_until_due,
             )
 
-            plain_text = f"""
+            txt = f"""
 Hello {student_name},
 
-{reminder_intro}
+{intro}
 
 INSTRUMENT DETAILS:
-- Make: {instrument_brand}
-- Model: {instrument_type}
-- UUID/Barcode: {uuid}
+- Make: {brand}
+- Model: {itype}
+- UUID/Barcode: {uid}
 
 Please contact the music department if you need an extension.
 
@@ -1010,12 +982,12 @@ Thank you,
             msg = MIMEMultipart('alternative')
             msg['From'] = self.address
             msg['To'] = student_email
-            msg['Subject'] = subject
-            msg.attach(MIMEText(plain_text, 'plain'))
-            msg.attach(MIMEText(html_body, 'html'))
+            msg['Subject'] = subj
+            msg.attach(MIMEText(txt, 'plain'))
+            msg.attach(MIMEText(html, 'html'))
 
             self._send_message_with_retry(msg)
-            self.logger.info(f"✓ Return reminder sent to {student_email} for UUID {uuid}")
+            self.logger.info(f"Return reminder sent to {student_email} for UUID {uid}")
             return True
         except Exception as e:
             self.logger.error("Failed to send return reminder", exc_info=True)
@@ -1023,27 +995,28 @@ Thank you,
             return False
 
     def send_renewal_notification(self, student_email, student_name, instrument_info, new_term, new_due_date):
-        """Notify a student that their instrument checkout has been renewed."""
         if not self.config.get('EMAIL_ENABLED', False):
             self.logger.warning("Email notifications disabled")
             return False
+
 
         if not student_email:
             self.logger.warning("No student email provided for renewal notification")
             return False
 
-        instrument_brand = instrument_info.get('brand', 'N/A')
-        instrument_type = instrument_info.get('type', 'N/A')
-        uuid = instrument_info.get('uuid', 'N/A')
+        brand = instrument_info.get('brand', 'N/A')
+        itype = instrument_info.get('type', 'N/A')
+        uid = instrument_info.get('uuid', 'N/A')
 
-        if hasattr(new_due_date, 'strftime'):
-            due_display = new_due_date.strftime('%B %d, %Y')
+        if hasattr(new_due_date, 'strftime'):  #sometimes its already formatted
+            due_str = new_due_date.strftime('%B %d, %Y')
         else:
-            due_display = str(new_due_date)
+            due_str = str(new_due_date)
 
-        subject = f"Checkout Renewed: {instrument_brand} {instrument_type} — new due {due_display}"
+        subj = f"Checkout Renewed: {brand} {itype} — new due {due_str}"
 
-        html_body = f"""
+
+        html = f"""
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1072,11 +1045,11 @@ Thank you,
             <p>Your instrument checkout has been renewed. Here are the updated details:</p>
             <div class="info-row">
                 <div class="info-label">Instrument</div>
-                <div class="info-value">{instrument_brand} {instrument_type}</div>
+                <div class="info-value">{brand} {itype}</div>
             </div>
             <div class="info-row">
                 <div class="info-label">UUID / Barcode</div>
-                <div class="info-value" style="font-family: 'Courier New', monospace;">{uuid}</div>
+                <div class="info-value" style="font-family: 'Courier New', monospace;">{uid}</div>
             </div>
             <div class="info-row">
                 <div class="info-label">New Term</div>
@@ -1084,7 +1057,7 @@ Thank you,
             </div>
             <div class="info-row">
                 <div class="info-label">New Due Date</div>
-                <div class="info-value">{due_display}</div>
+                <div class="info-value">{due_str}</div>
             </div>
         </div>
         <div class="footer">
@@ -1097,14 +1070,14 @@ Thank you,
 </html>
 """
 
-        plain_text = f"""Hello {student_name},
+        txt = f"""Hello {student_name},
 
 Your instrument checkout has been renewed.
 
-Instrument: {instrument_brand} {instrument_type}
-UUID/Barcode: {uuid}
+Instrument: {brand} {itype}
+UUID/Barcode: {uid}
 New Term: {new_term.title()}
-New Due Date: {due_display}
+New Due Date: {due_str}
 
 Thank you,
 {self.app_name}
@@ -1112,13 +1085,14 @@ Thank you,
 
         try:
             msg = MIMEMultipart('alternative')
+
             msg['From'] = self.address
             msg['To'] = student_email
-            msg['Subject'] = subject
-            msg.attach(MIMEText(plain_text, 'plain'))
-            msg.attach(MIMEText(html_body, 'html'))
+            msg['Subject'] = subj
+            msg.attach(MIMEText(txt, 'plain'))
+            msg.attach(MIMEText(html, 'html'))
             self._send_message_with_retry(msg)
-            self.logger.info(f"✓ Renewal notification sent to {student_email}")
+            self.logger.info(f"Renewal notification sent to {student_email}")
             return True
         except Exception as e:
             self.logger.error("Failed to send renewal notification", exc_info=True)
@@ -1126,30 +1100,31 @@ Thank you,
             return False
 
     def send_return_confirmation(self, student_email, student_name, instrument_info, returned_at=None):
-        """Notify a student that their instrument was marked as returned."""
         if not self.config.get('EMAIL_ENABLED', False):
             self.logger.warning("Email notifications disabled")
             return False
+
 
         if not student_email:
             self.logger.warning("No student email provided for return confirmation")
             return False
 
-        returned_dt = returned_at or datetime.now()
-        if isinstance(returned_dt, str):
+        ret_dt = returned_at or datetime.now()  # no time given = now
+        if isinstance(ret_dt, str):
             try:
-                returned_dt = datetime.fromisoformat(returned_dt)
+                ret_dt = datetime.fromisoformat(ret_dt)
             except Exception:
-                returned_dt = datetime.now()
+                ret_dt = datetime.now()
 
-        instrument_brand = instrument_info.get('brand', 'N/A')
-        instrument_type = instrument_info.get('type', 'N/A')
-        uuid = instrument_info.get('uuid', 'N/A')
 
-        returned_display = returned_dt.strftime('%B %d, %Y')
-        subject = f"Confirmation: {instrument_brand} {instrument_type} returned"
+        brand = instrument_info.get('brand', 'N/A')
+        itype = instrument_info.get('type', 'N/A')
+        uid = instrument_info.get('uuid', 'N/A')
 
-        html_body = f"""
+        ret_str = ret_dt.strftime('%B %d, %Y')
+        subj = f"Confirmation: {brand} {itype} returned"
+
+        html = f"""
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1177,15 +1152,15 @@ Thank you,
             <p>Your instrument has been marked as returned. Thank you!</p>
             <div class="info-row">
                 <div class="info-label">Instrument</div>
-                <div class="info-value">{instrument_brand} {instrument_type}</div>
+                <div class="info-value">{brand} {itype}</div>
             </div>
             <div class="info-row">
                 <div class="info-label">UUID / Barcode</div>
-                <div class="info-value" style="font-family: 'Courier New', monospace;">{uuid}</div>
+                <div class="info-value" style="font-family: 'Courier New', monospace;">{uid}</div>
             </div>
             <div class="info-row">
                 <div class="info-label">Returned On</div>
-                <div class="info-value">{returned_display}</div>
+                <div class="info-value">{ret_str}</div>
             </div>
         </div>
         <div class="footer">
@@ -1198,13 +1173,15 @@ Thank you,
 </html>
 """
 
-        plain_text = f"""
+
+
+        txt = f"""
 Hello {student_name},
 
-Your instrument has been marked as returned on {returned_display}.
+Your instrument has been marked as returned on {ret_str}.
 
-Instrument: {instrument_brand} {instrument_type}
-UUID/Barcode: {uuid}
+Instrument: {brand} {itype}
+UUID/Barcode: {uid}
 
 Thank you,
 {self.app_name}
@@ -1213,13 +1190,13 @@ Thank you,
         msg = MIMEMultipart('alternative')
         msg['From'] = self.address
         msg['To'] = student_email
-        msg['Subject'] = subject
-        msg.attach(MIMEText(plain_text, 'plain'))
-        msg.attach(MIMEText(html_body, 'html'))
+        msg['Subject'] = subj
+        msg.attach(MIMEText(txt, 'plain'))
+        msg.attach(MIMEText(html, 'html'))
 
         try:
             self._send_message_with_retry(msg)
-            self.logger.info(f"✓ Return confirmation sent to {student_email}")
+            self.logger.info(f"Return confirmation sent to {student_email}")
             return True
         except Exception as e:
             self.logger.error("Failed to send return confirmation", exc_info=True)
@@ -1228,7 +1205,6 @@ Thank you,
 
 
     def send_renewal_rejection(self, student_email, student_name, instrument_info, reason):
-        """Send rejection email to student for a denied renewal request."""
         if not self.config.get('EMAIL_ENABLED', False):
             self.logger.warning("Email notifications disabled")
             return False
@@ -1236,21 +1212,21 @@ Thank you,
             self.logger.warning(f"No email provided for student {student_name}")
             return False
 
-        subject = f"Renewal Request — Unable to Process | {self.app_name}"
-        checkout_form_url = self.config.get('STUDENT_CHECKOUT_FORM_URL', '')
-        renewal_form_url = self.config.get('STUDENT_RENEWAL_FORM_URL', '')
+        subj = f"Renewal Request — Unable to Process | {self.app_name}"
+        co_form = self.config.get('STUDENT_CHECKOUT_FORM_URL', '')
+        ren_form = self.config.get('STUDENT_RENEWAL_FORM_URL', '')
 
-        # Build form buttons
-        form_buttons = ''
-        if checkout_form_url or renewal_form_url:
-            btns = []
-            if checkout_form_url:
-                btns.append(f'<a href="{checkout_form_url}" style="display:inline-block;margin:8px 6px;padding:10px 20px;background:#28a745;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold;">Submit a New Checkout Request</a>')
-            if renewal_form_url:
-                btns.append(f'<a href="{renewal_form_url}" style="display:inline-block;margin:8px 6px;padding:10px 20px;background:#007bff;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold;">Submit a Renewal Request</a>')
-            form_buttons = '<div style="text-align:center;margin-top:24px;">' + ''.join(btns) + '</div>'
+        btns_html = ''
+        if co_form or ren_form:
+            bl = []
+            if co_form:
+                bl.append(f'<a href="{co_form}" style="display:inline-block;margin:8px 6px;padding:10px 20px;background:#28a745;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold;">Submit a New Checkout Request</a>')
+            if ren_form:
+                bl.append(f'<a href="{ren_form}" style="display:inline-block;margin:8px 6px;padding:10px 20px;background:#007bff;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold;">Submit a Renewal Request</a>')
+            btns_html = '<div style="text-align:center;margin-top:24px;">' + ''.join(bl) + '</div>'
 
-        html_body = f"""
+
+        html = f"""
 <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
   <div style="background:#dc3545;padding:20px;text-align:center;">
     <h2 style="color:#fff;margin:0;">Renewal Request — Unable to Process</h2>
@@ -1269,7 +1245,7 @@ Thank you,
       </tr>
     </table>
     <p>If you have questions, please contact the music department directly.</p>
-    {form_buttons}
+    {btns_html}
   </div>
   <div style="background:#f8f9fa;padding:12px;text-align:center;">
     <small style="color:#6c757d;">{self.app_name}</small>
@@ -1277,7 +1253,7 @@ Thank you,
 </div>
 """
 
-        plain_text = f"""Hello {student_name},
+        txt = f"""Hello {student_name},
 
 We were unable to process your instrument renewal request.
 
@@ -1286,19 +1262,19 @@ Reason: {reason}
 
 If you have questions, please contact the music department directly.
 """
-        if checkout_form_url:
-            plain_text += f'\nSubmit a new checkout request: {checkout_form_url}'
-        if renewal_form_url:
-            plain_text += f'\nSubmit a renewal request: {renewal_form_url}'
-        plain_text += f'\n\n{self.app_name}'
+        if co_form:
+            txt += f'\nSubmit a new checkout request: {co_form}'
+        if ren_form:
+            txt += f'\nSubmit a renewal request: {ren_form}'
+        txt += f'\n\n{self.app_name}'
 
         try:
             msg = MIMEMultipart('alternative')
             msg['From'] = self.address
             msg['To'] = student_email
-            msg['Subject'] = subject
-            msg.attach(MIMEText(plain_text, 'plain'))
-            msg.attach(MIMEText(html_body, 'html'))
+            msg['Subject'] = subj
+            msg.attach(MIMEText(txt, 'plain'))
+            msg.attach(MIMEText(html, 'html'))
             self._send_message_with_retry(msg)
             self.logger.info(f"Sent renewal rejection to {student_email}")
             return True
@@ -1307,23 +1283,17 @@ If you have questions, please contact the music department directly.
             return False
 
 
-    def send_password_reset_email(self, recipient_email, reset_url, expiration_minutes):
-        """Send a password reset link to `recipient_email`.
 
-        The caller is responsible for only invoking this when an account exists
-        — but to avoid leaking that fact via differential timing/log noise, we
-        treat a missing EMAIL_ENABLED or empty recipient as a silent no-op
-        rather than raising.
-        """
+    def send_password_reset_email(self, recipient_email, reset_url, expiration_minutes):
         if not self.config.get('EMAIL_ENABLED', False):
             self.logger.warning("Password reset requested but email is disabled")
             return False
         if not recipient_email:
             return False
 
-        subject = f"Password reset request — {self.app_name}"
+        subj = f"Password reset request — {self.app_name}"
 
-        html_body = f"""
+        html = f"""
 <!DOCTYPE html>
 <html lang="en">
 <head><meta charset="UTF-8"></head>
@@ -1355,7 +1325,7 @@ If you have questions, please contact the music department directly.
 </html>
 """
 
-        plain_text = (
+        txt = (
             f"Hello,\n\n"
             f"We received a request to reset the password for your {self.app_name} account.\n"
             f"Open the following link to choose a new password (expires in "
@@ -1364,13 +1334,14 @@ If you have questions, please contact the music department directly.
             f"If you did not request a password reset, you can ignore this email.\n"
         )
 
+
         try:
             msg = MIMEMultipart('alternative')
             msg['From'] = self.address
             msg['To'] = recipient_email
-            msg['Subject'] = subject
-            msg.attach(MIMEText(plain_text, 'plain'))
-            msg.attach(MIMEText(html_body, 'html'))
+            msg['Subject'] = subj
+            msg.attach(MIMEText(txt, 'plain'))
+            msg.attach(MIMEText(html, 'html'))
             self._send_message_with_retry(msg)
             self.logger.info(f"Sent password reset email to {recipient_email}")
             return True
@@ -1379,55 +1350,56 @@ If you have questions, please contact the music department directly.
             return False
 
 
+
 class EmailedRequestTracker:
-    """Track which checkout requests have been emailed to prevent duplicates."""
-    
     def __init__(self, csv_file):
         self.csv_file = csv_file
         self._cache = self._load_cache()
-    
+
+
     def _load_cache(self):
-        """Load emailed requests into memory for faster lookups."""
         import os
         import csv
         
-        emailed = set()
+        seen = set()
         if os.path.exists(self.csv_file):
             try:
                 with locked_file_path(self.csv_file):
-                    with open(self.csv_file, 'r', encoding='utf-8') as f:
-                        reader = csv.DictReader(f)
-                        for row in reader:
+                    with open(self.csv_file, 'r', encoding='utf-8') as fh:
+                        rdr = csv.DictReader(fh)
+                        for r in rdr:
                             try:
-                                emailed.add(int(row.get('row_number')))
-                            except (ValueError, TypeError):
+                                seen.add(int(r.get('row_number')))  # row numbers from the sheet
+                            except (ValueError, TypeError):  #blank or junk row
                                 pass
             except Exception:
                 pass
-        return emailed
-    
+        return seen
+
     def was_emailed(self, row_number):
-        """Check if request was already emailed."""
         return row_number in self._cache
-    
+
+
     def mark_emailed(self, row_number):
-        """Mark request as emailed."""
         import os
         import csv
         from datetime import datetime
 
         with locked_file_path(self.csv_file):
-            if row_number in self._cache:
+            if row_number in self._cache:  # another thread mightve added it
                 return
 
-            fieldnames = ['row_number', 'emailed_at']
-            file_exists = os.path.exists(self.csv_file)
 
-            with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-                writer = csv.DictWriter(f, fieldnames=fieldnames)
-                if not file_exists or os.path.getsize(self.csv_file) == 0:
-                    writer.writeheader()
-                writer.writerow({
+
+            cols = ['row_number', 'emailed_at']
+            existed = os.path.exists(self.csv_file)
+
+
+            with open(self.csv_file, 'a', newline='', encoding='utf-8') as fh:
+                w = csv.DictWriter(fh, fieldnames=cols)
+                if not existed or os.path.getsize(self.csv_file) == 0:
+                    w.writeheader()
+                w.writerow({
                     'row_number': row_number,
                     'emailed_at': datetime.now().isoformat(),
                 })
@@ -1436,8 +1408,6 @@ class EmailedRequestTracker:
 
 
 class ReturnReminderTracker:
-    """Track sent return reminders to avoid duplicate emails for the same due date."""
-
     FIELDNAMES = ['instrument_uuid', 'due_date', 'sent_at']
 
     def __init__(self, csv_file):
@@ -1445,161 +1415,161 @@ class ReturnReminderTracker:
         self._cache = self._load_cache()
 
     def _load_cache(self):
-        cache = set()
+        keys = set()
         if os.path.exists(self.csv_file):
             try:
                 with locked_file_path(self.csv_file):
-                    with open(self.csv_file, 'r', encoding='utf-8') as f:
-                        reader = csv.DictReader(f)
-                        for row in reader:
-                            instrument_uuid = (row.get('instrument_uuid') or '').strip()
-                            due_date = self._normalize_due_date(row.get('due_date'))
-                            if instrument_uuid and due_date:
-                                cache.add((instrument_uuid, due_date))
+                    with open(self.csv_file, 'r', encoding='utf-8') as fh:
+                        rdr = csv.DictReader(fh)
+                        for r in rdr:
+                            iu = (r.get('instrument_uuid') or '').strip()
+                            dd = self._normalize_due_date(r.get('due_date'))
+                            if iu and dd:
+                                keys.add((iu, dd))
             except Exception:
                 pass
-        return cache
+        return keys
 
     @staticmethod
     def _normalize_due_date(due_date):
         if due_date is None:
             return ''
-        if hasattr(due_date, 'isoformat'):
+        if hasattr(due_date, 'isoformat'):  # date or datetime
             return due_date.isoformat()
         return str(due_date).strip()
 
     def was_sent(self, instrument_uuid, due_date):
-        normalized_due_date = self._normalize_due_date(due_date)
-        return (instrument_uuid, normalized_due_date) in self._cache
+        nd = self._normalize_due_date(due_date)
+        return (instrument_uuid, nd) in self._cache
 
     def mark_sent(self, instrument_uuid, due_date):
-        normalized_due_date = self._normalize_due_date(due_date)
-        if not instrument_uuid or not normalized_due_date:
+        nd = self._normalize_due_date(due_date)
+        if not instrument_uuid or not nd:
             return
 
         with locked_file_path(self.csv_file):
-            reminder_key = (instrument_uuid, normalized_due_date)
-            if reminder_key in self._cache:
+            key = (instrument_uuid, nd)  # one reminder per uuid + due date
+            if key in self._cache:
                 return
 
-            file_exists = os.path.exists(self.csv_file)
+            existed = os.path.exists(self.csv_file)
             os.makedirs(os.path.dirname(self.csv_file), exist_ok=True)
 
-            with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-                writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-                if not file_exists or os.path.getsize(self.csv_file) == 0:
-                    writer.writeheader()
-                sent_at = datetime.now().isoformat()
-                writer.writerow({
+            with open(self.csv_file, 'a', newline='', encoding='utf-8') as fh:
+                w = csv.DictWriter(fh, fieldnames=self.FIELDNAMES)
+                if not existed or os.path.getsize(self.csv_file) == 0:
+                    w.writeheader()
+                now_s = datetime.now().isoformat()
+                w.writerow({
                     'instrument_uuid': instrument_uuid,
-                    'due_date': normalized_due_date,
-                    'sent_at': sent_at,
+                    'due_date': nd,
+                    'sent_at': now_s,
                 })
 
-            self._cache.add(reminder_key)
+            self._cache.add(key)
 
     def clear_for_instrument(self, instrument_uuid):
-        """Remove all reminder records for an instrument UUID."""
         instrument_uuid = (instrument_uuid or '').strip()
         if not instrument_uuid:
             return
 
         with locked_file_path(self.csv_file):
-            self._cache = {item for item in self._cache if item[0] != instrument_uuid}
+            self._cache = {it for it in self._cache if it[0] != instrument_uuid}  # drop everything for this uuid
+
 
             if not os.path.exists(self.csv_file):
                 return
 
-            rows = []
+            keep = []
             try:
-                with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
-                        if (row.get('instrument_uuid') or '').strip() != instrument_uuid:
-                            rows.append(row)
+                with open(self.csv_file, 'r', encoding='utf-8') as fh:
+                    rdr = csv.DictReader(fh)
+                    for r in rdr:
+                        if (r.get('instrument_uuid') or '').strip() != instrument_uuid:
+                            keep.append(r)
             except FileNotFoundError:
                 return
 
-            atomic_write_csv(self.csv_file, self.FIELDNAMES, rows)
+            atomic_write_csv(self.csv_file, self.FIELDNAMES, keep)  # rewrite instead of append
 
     def rename_uuid(self, old_uuid, new_uuid):
-        """Rewrite every reminder row's instrument_uuid from old_uuid to new_uuid."""
         old_uuid = (old_uuid or '').strip()
         new_uuid = (new_uuid or '').strip()
         if not old_uuid or not new_uuid or old_uuid == new_uuid:
             return 0
-        renamed = 0
+        n = 0
         with locked_file_path(self.csv_file):
             self._cache = {
-                (new_uuid if k == old_uuid else k, due) for (k, due) in self._cache
+                (new_uuid if k == old_uuid else k, due) for (k, due) in self._cache  # rename in the cache too
             }
             if not os.path.exists(self.csv_file):
                 return 0
-            rows = []
-            with open(self.csv_file, 'r', encoding='utf-8') as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    if (row.get('instrument_uuid') or '').strip() == old_uuid:
-                        row['instrument_uuid'] = new_uuid
-                        renamed += 1
-                    rows.append(row)
-            if renamed:
-                atomic_write_csv(self.csv_file, self.FIELDNAMES, rows)
-        return renamed
+            out = []
+            with open(self.csv_file, 'r', encoding='utf-8') as fh:
+                rdr = csv.DictReader(fh)
+                for r in rdr:
+                    if (r.get('instrument_uuid') or '').strip() == old_uuid:
+                        r['instrument_uuid'] = new_uuid
+                        n += 1
+                    out.append(r)
+            if n:  #dont rewrite the file if nothing changed
+                atomic_write_csv(self.csv_file, self.FIELDNAMES, out)
+        return n
+
 
 
 class DailyAdminSummaryQueue:
-    """Queue new checkout requests for a single daily admin summary."""
-
     FIELDNAMES = [
         'summary_date', 'row_number', 'student_name', 'student_id', 'grad_year',
         'checkout_term', 'instrument_brand', 'instrument_type', 'uuid', 'timestamp'
     ]
 
+
     def __init__(self, csv_file, sent_log_file):
         self.csv_file = csv_file
         self.sent_log_file = sent_log_file
+
         self._queue = self._load_queue()
-        self._sent = self._load_sent_dates()
+        self._sent = self._load_sent_dates()  # dates that already went out
 
     def _load_queue(self):
-        queue = []
+        q = []
         if os.path.exists(self.csv_file):
             try:
                 with locked_file_path(self.csv_file):
-                    with open(self.csv_file, 'r', encoding='utf-8') as f:
-                        reader = csv.DictReader(f)
-                        for row in reader:
-                            queue.append(row)
+                    with open(self.csv_file, 'r', encoding='utf-8') as fh:
+                        rdr = csv.DictReader(fh)
+                        for r in rdr:
+                            q.append(r)
             except Exception:
                 pass
-        return queue
+        return q
+
 
     def _load_sent_dates(self):
-        sent = set()
+        done = set()
         if os.path.exists(self.sent_log_file):
             try:
                 with locked_file_path(self.sent_log_file):
-                    with open(self.sent_log_file, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            line_value = line.strip()
-                            if line_value:
-                                sent.add(line_value)
+                    with open(self.sent_log_file, 'r', encoding='utf-8') as fh:
+                        for ln in fh:
+                            val = ln.strip()
+                            if val:
+                                done.add(val)
             except Exception:
                 pass
-        return sent
+        return done
 
     def add_request(self, row_number, req, summary_date):
-        date_str = summary_date.isoformat() if hasattr(summary_date, 'isoformat') else str(summary_date)
+        ds = summary_date.isoformat() if hasattr(summary_date, 'isoformat') else str(summary_date)
         with locked_file_path(self.csv_file):
-            # Avoid duplicates for the same row/date
-            for existing in self._queue:
-                if existing.get('row_number') == str(row_number) and existing.get('summary_date') == date_str:
+            for it in self._queue:
+                if it.get('row_number') == str(row_number) and it.get('summary_date') == ds:  # already queued
                     return
 
-            record = {
-                'summary_date': date_str,
-                'row_number': str(row_number),
+            rec = {
+                'summary_date': ds,
+                'row_number': str(row_number),  #str so it matches whats read back from the csv
                 'student_name': req.get('student_name', ''),
                 'student_id': req.get('student_id', ''),
                 'grad_year': req.get('grad_year', ''),
@@ -1610,36 +1580,36 @@ class DailyAdminSummaryQueue:
                 'timestamp': req.get('timestamp', ''),
             }
 
-            file_exists = os.path.exists(self.csv_file)
+            existed = os.path.exists(self.csv_file)
             os.makedirs(os.path.dirname(self.csv_file), exist_ok=True)
-            with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-                writer = csv.DictWriter(f, fieldnames=self.FIELDNAMES)
-                if not file_exists or os.path.getsize(self.csv_file) == 0:
-                    writer.writeheader()
-                writer.writerow(record)
+            with open(self.csv_file, 'a', newline='', encoding='utf-8') as fh:
+                w = csv.DictWriter(fh, fieldnames=self.FIELDNAMES)
+                if not existed or os.path.getsize(self.csv_file) == 0:
+                    w.writeheader()
+                w.writerow(rec)
 
-            self._queue.append(record)
+            self._queue.append(rec)
 
     def get_for_date(self, date_value):
-        date_str = date_value.isoformat() if hasattr(date_value, 'isoformat') else str(date_value)
-        return [row for row in self._queue if row.get('summary_date') == date_str]
+        ds = date_value.isoformat() if hasattr(date_value, 'isoformat') else str(date_value)
+        return [r for r in self._queue if r.get('summary_date') == ds]
 
     def clear_date(self, date_value):
-        date_str = date_value.isoformat() if hasattr(date_value, 'isoformat') else str(date_value)
+        ds = date_value.isoformat() if hasattr(date_value, 'isoformat') else str(date_value)
         with locked_file_path(self.csv_file):
-            self._queue = [row for row in self._queue if row.get('summary_date') != date_str]
+            self._queue = [r for r in self._queue if r.get('summary_date') != ds]
             atomic_write_csv(self.csv_file, self.FIELDNAMES, self._queue)
 
     def was_sent(self, date_value):
-        date_str = date_value.isoformat() if hasattr(date_value, 'isoformat') else str(date_value)
-        return date_str in self._sent
+        ds = date_value.isoformat() if hasattr(date_value, 'isoformat') else str(date_value)
+        return ds in self._sent
 
     def mark_sent(self, date_value):
-        date_str = date_value.isoformat() if hasattr(date_value, 'isoformat') else str(date_value)
+        ds = date_value.isoformat() if hasattr(date_value, 'isoformat') else str(date_value)
         with locked_file_path(self.sent_log_file):
-            if date_str in self._sent:
+            if ds in self._sent:
                 return
 
-            self._sent.add(date_str)
-            lines = [f"{value}\n" for value in sorted(self._sent)]
-            atomic_write_lines(self.sent_log_file, lines)
+            self._sent.add(ds)
+            out = [f"{v}\n" for v in sorted(self._sent)]  # one date per line
+            atomic_write_lines(self.sent_log_file, out)

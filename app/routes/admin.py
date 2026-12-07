@@ -1,5 +1,3 @@
-"""Admin dashboard and settings routes."""
-
 import os
 import re
 import csv
@@ -18,17 +16,15 @@ admin_bp = Blueprint('admin', __name__, url_prefix='/admin')
 @admin_bp.route('/')
 @admin_bp.route('/dashboard')
 def dashboard():
-    """Admin dashboard."""
     from flask import current_app
     
     if 'user' not in session:
         return redirect(url_for('auth.login'))
-    
-    # Get storage info if enabled
-    storage_info = None
-    if current_app.config.get('STORAGE_MANAGEMENT_ENABLED') and current_app.storage_manager:
+
+    stor_info = None
+    if current_app.config.get('STORAGE_MANAGEMENT_ENABLED') and current_app.storage_manager:  # might not have a storage_manager
         try:
-            storage_info = current_app.storage_manager.get_storage_summary()
+            stor_info = current_app.storage_manager.get_storage_summary()
         except Exception as e:
             current_app.logger.error(f"Error getting storage info: {e}")
             flash(
@@ -36,58 +32,57 @@ def dashboard():
                 'Storage usage stats may be unavailable. Check application logs for details.',
                 'warning'
             )
-    
+
     return render_template('admin_dashboard.html',
                          user=session.get('user', 'Unknown'),
                          config=current_app.config,
-                         storage_info=storage_info)
+                         storage_info=stor_info)
 
 
 @admin_bp.route('/settings', methods=['GET', 'POST'])
 def settings():
-    """Admin settings page."""
     from flask import current_app
     
     if 'user' not in session:
         return redirect(url_for('auth.login'))
-    
+
     if request.method == 'POST':
-        def _get_int(name, default):
+        def _get_int(nm, dflt):
             try:
-                return int(request.form.get(name, default))
+                return int(request.form.get(nm, dflt))
             except (TypeError, ValueError):
-                return default
-        
-        def _get_str(name, default=''):
-            value = request.form.get(name, default)
-            if value is None:
-                return default or ''
-            if isinstance(value, str):
-                return value.strip()
-            return str(value).strip()
+                return dflt
 
-        def _get_secret(name):
-            """Preserve existing secret when a masked field is submitted empty."""
-            submitted = request.form.get(name)
-            if submitted is None:
-                return current_app.config.get(name, '')
-            submitted = submitted.strip()
-            if not submitted:
-                return current_app.config.get(name, '')
-            return submitted
+        def _get_str(nm, dflt=''):
+            val = request.form.get(nm, dflt)
+            if val is None:
+                return dflt or ''
 
-        def _redact_sensitive(settings_map):
-            redacted = {}
-            sensitive_keys = {'EMAIL_PASSWORD', 'ADMIN_PASSWORD', 'ADMIN_PASSWORD_HASH', 'SECRET_KEY'}
-            for key, value in settings_map.items():
-                if key in sensitive_keys and value:
-                    redacted[key] = '***REDACTED***'
+            if isinstance(val, str):
+                return val.strip()
+            return str(val).strip()
+
+        def _get_secret(nm):
+            sub = request.form.get(nm)
+            if sub is None:
+                return current_app.config.get(nm, '')
+            sub = sub.strip()
+            if not sub:
+                return current_app.config.get(nm, '')
+            return sub
+
+        def _redact_sensitive(mp):
+            clean = {}
+            secret_keys = {'EMAIL_PASSWORD', 'ADMIN_PASSWORD', 'ADMIN_PASSWORD_HASH', 'SECRET_KEY'}
+            for k, v in mp.items():
+                if k in secret_keys and v:
+                    clean[k] = '***REDACTED***'
                 else:
-                    redacted[key] = value
-            return redacted
+                    clean[k] = v
 
-        # Update feature settings
-        feature_fields = [
+            return clean
+
+        feat_fields = [
             'audit_logging_enabled',
             'csv_formula_escaping_enabled',
             'export_functionality_enabled',
@@ -95,14 +90,16 @@ def settings():
             'confirmation_dialogs_enabled',
             'auto_renew_enabled',
         ]
-        
-        new_settings = {field: field in request.form for field in feature_fields}
-        
-        if current_app.feature_settings.save(new_settings):
-            current_app.audit_logger.log('SETTINGS_UPDATE', f'Updated feature settings: {new_settings}')
-        
-        # Update security and integration settings
-        settings_to_update = {
+
+
+        feats = {fld: fld in request.form for fld in feat_fields}  # unchecked boxes just dont get sent
+
+
+        if current_app.feature_settings.save(feats):
+            current_app.audit_logger.log('SETTINGS_UPDATE', f'Updated feature settings: {feats}')
+
+
+        to_save = {
             'SECURITY_RATE_LIMITING_ENABLED': 'SECURITY_RATE_LIMITING_ENABLED' in request.form,
             'SECURITY_STRONG_PASSWORDS': 'SECURITY_STRONG_PASSWORDS' in request.form,
             'SECURITY_CSV_ESCAPING': 'SECURITY_CSV_ESCAPING' in request.form,
@@ -124,7 +121,6 @@ def settings():
             'SECURITY_SESSION_COOKIE_SECURE': 'SECURITY_SESSION_COOKIE_SECURE' in request.form,
             'SECURITY_SESSION_COOKIE_SAMESITE': _get_str('SECURITY_SESSION_COOKIE_SAMESITE', current_app.config.get('SECURITY_SESSION_COOKIE_SAMESITE', 'Lax')),
             'SIGN_IN_ATTEMPTS_ENABLED': 'SIGN_IN_ATTEMPTS_ENABLED' in request.form,
-            # Integrations - Google Sheets
             'GOOGLE_SHEETS_BACKUP_MODE': _get_str('GOOGLE_SHEETS_BACKUP_MODE', current_app.config.get('GOOGLE_SHEETS_BACKUP_MODE', 'on_edit')),
             'GOOGLE_SHEETS_BACKUP_INTERVAL': _get_int('GOOGLE_SHEETS_BACKUP_INTERVAL', current_app.config.get('GOOGLE_SHEETS_BACKUP_INTERVAL', 300)),
             'GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID': _get_str('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', current_app.config.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', '')),
@@ -135,7 +131,6 @@ def settings():
             'STUDENT_CHECKOUT_FORM_URL': _get_str('STUDENT_CHECKOUT_FORM_URL', current_app.config.get('STUDENT_CHECKOUT_FORM_URL', '')),
             'STUDENT_RENEWAL_FORM_URL': _get_str('STUDENT_RENEWAL_FORM_URL', current_app.config.get('STUDENT_RENEWAL_FORM_URL', '')),
             'GOOGLE_SHEETS_CREDENTIALS_FILE': _get_str('GOOGLE_SHEETS_CREDENTIALS_FILE', current_app.config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', '')),
-            # Storage management
             'STORAGE_MANAGEMENT_ENABLED': 'STORAGE_MANAGEMENT_ENABLED' in request.form,
             'GOOGLE_DRIVE_STORAGE_LIMIT_GB': _get_int('GOOGLE_DRIVE_STORAGE_LIMIT_GB', current_app.config.get('GOOGLE_DRIVE_STORAGE_LIMIT_GB', 15)),
             'GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT': _get_int('GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT', current_app.config.get('GOOGLE_DRIVE_WARNING_THRESHOLD_PERCENT', 80)),
@@ -150,18 +145,16 @@ def settings():
             'MIN_IMAGE_RETENTION_DAYS': _get_int('MIN_IMAGE_RETENTION_DAYS', current_app.config.get('MIN_IMAGE_RETENTION_DAYS', 180)),
             'AUTO_REBALANCE_ENABLED': 'AUTO_REBALANCE_ENABLED' in request.form,
             'REBALANCE_CHECK_INTERVAL_HOURS': _get_int('REBALANCE_CHECK_INTERVAL_HOURS', current_app.config.get('REBALANCE_CHECK_INTERVAL_HOURS', 24)),
-            # Email
             'EMAIL_HOST': _get_str('EMAIL_HOST', current_app.config.get('EMAIL_HOST', '')),
-            'EMAIL_PORT': _get_int('EMAIL_PORT', current_app.config.get('EMAIL_PORT', 587)),
+            'EMAIL_PORT': _get_int('EMAIL_PORT', current_app.config.get('EMAIL_PORT', 587)),  #587 for starttls
             'EMAIL_ADDRESS': _get_str('EMAIL_ADDRESS', current_app.config.get('EMAIL_ADDRESS', '')),
-            'EMAIL_PASSWORD': _get_secret('EMAIL_PASSWORD'),
-            'CHECKOUT_REMINDER_STAGES': _get_str('CHECKOUT_REMINDER_STAGES', current_app.config.get('CHECKOUT_REMINDER_STAGES', '7,2,0,-3,-7')),
+            'EMAIL_PASSWORD': _get_secret('EMAIL_PASSWORD'),  # blank keeps the old one
+            'CHECKOUT_REMINDER_STAGES': _get_str('CHECKOUT_REMINDER_STAGES', current_app.config.get('CHECKOUT_REMINDER_STAGES', '7,2,0,-3,-7')),  # days before due, negative = after
             'LATE_EMAIL_INTERVAL_DAYS': _get_int('LATE_EMAIL_INTERVAL_DAYS', current_app.config.get('LATE_EMAIL_INTERVAL_DAYS', 0)),
             'SCHOOL_YEAR_START_MM_DD': _get_str('SCHOOL_YEAR_START_MM_DD', current_app.config.get('SCHOOL_YEAR_START_MM_DD', '08-15')),
             'SCHOOL_YEAR_END_MM_DD': _get_str('SCHOOL_YEAR_END_MM_DD', current_app.config.get('SCHOOL_YEAR_END_MM_DD', '06-15')),
             'SCHOOL_YEAR_COHORT_OVERRIDES': _get_str('SCHOOL_YEAR_COHORT_OVERRIDES', current_app.config.get('SCHOOL_YEAR_COHORT_OVERRIDES', '{}')),
             'RENEWAL_WINDOW_MONTHS_BEFORE_END': _get_int('RENEWAL_WINDOW_MONTHS_BEFORE_END', current_app.config.get('RENEWAL_WINDOW_MONTHS_BEFORE_END', 2)),
-            # Landing/public
             'LANDING_PAGE_ENABLED': 'LANDING_PAGE_ENABLED' in request.form,
             'PUBLIC_CATALOG_ENABLED': 'PUBLIC_CATALOG_ENABLED' in request.form,
             'FEATURES_PAGE_ENABLED': 'FEATURES_PAGE_ENABLED' in request.form,
@@ -180,58 +173,56 @@ def settings():
             'FAVICON_PATH': _get_str('FAVICON_PATH', current_app.config.get('FAVICON_PATH', 'favicon.ico')),
             'LANDING_PAGE_FOOTER_TEXT': _get_str('LANDING_PAGE_FOOTER_TEXT', current_app.config.get('LANDING_PAGE_FOOTER_TEXT', '')),
             'FOOTER_LICENSED_TO': _get_str('FOOTER_LICENSED_TO', current_app.config.get('FOOTER_LICENSED_TO', '')),
-            # Server misc
             'SIGNUP_CODE_EXPIRATION_MINUTES': _get_int('SIGNUP_CODE_EXPIRATION_MINUTES', current_app.config.get('SIGNUP_CODE_EXPIRATION_MINUTES', 60)),
             'APP_NAME': _get_str('APP_NAME', current_app.config.get('APP_NAME', '')),
         }
 
-        # Normalize reminder stages into a comma-separated integer list.
-        reminder_stage_raw = settings_to_update.get('CHECKOUT_REMINDER_STAGES', '')
-        reminder_stage_offsets = []
-        invalid_stage_tokens = []
-        for token in str(reminder_stage_raw).split(','):
-            token = token.strip()
-            if not token:
+        stages_raw = to_save.get('CHECKOUT_REMINDER_STAGES', '')
+        offsets = []
+        bad_toks = []
+        for tok in str(stages_raw).split(','):  #typed like 7,2,0,-3,-7
+            tok = tok.strip()
+            if not tok:
                 continue
             try:
-                reminder_stage_offsets.append(int(token))
+                offsets.append(int(tok))
             except ValueError:
-                invalid_stage_tokens.append(token)
+                bad_toks.append(tok)
 
-        if reminder_stage_offsets:
-            settings_to_update['CHECKOUT_REMINDER_STAGES'] = ', '.join(
-                str(item) for item in sorted(set(reminder_stage_offsets), reverse=True)
+        if offsets:
+            to_save['CHECKOUT_REMINDER_STAGES'] = ', '.join(
+                str(x) for x in sorted(set(offsets), reverse=True)  # no dupes, biggest first
             )
         else:
-            current_stages = current_app.config.get('CHECKOUT_REMINDER_STAGES', '7,2,0,-3,-7')
-            if isinstance(current_stages, (list, tuple, set)):
-                current_stages = ', '.join(str(item) for item in current_stages)
-            settings_to_update['CHECKOUT_REMINDER_STAGES'] = str(current_stages)
+            cur_stages = current_app.config.get('CHECKOUT_REMINDER_STAGES', '7,2,0,-3,-7')
+            if isinstance(cur_stages, (list, tuple, set)):
+                cur_stages = ', '.join(str(x) for x in cur_stages)
+            to_save['CHECKOUT_REMINDER_STAGES'] = str(cur_stages)
 
-        if invalid_stage_tokens:
+
+        if bad_toks:
             flash(
-                f"Ignored invalid reminder stage values: {', '.join(invalid_stage_tokens)}",
+                f"Ignored invalid reminder stage values: {', '.join(bad_toks)}",
                 'warning',
             )
 
-        # Validate cohort override JSON while preserving current config on invalid input.
-        cohort_overrides_raw = settings_to_update.get('SCHOOL_YEAR_COHORT_OVERRIDES', '{}')
+
+
+        cohort_raw = to_save.get('SCHOOL_YEAR_COHORT_OVERRIDES', '{}')
         try:
-            parsed_overrides = json.loads(cohort_overrides_raw or '{}')
-            if not isinstance(parsed_overrides, dict):
+            parsed = json.loads(cohort_raw or '{}')  # json from the textarea
+            if not isinstance(parsed, dict):
                 raise ValueError('Cohort overrides must be a JSON object.')
-            settings_to_update['SCHOOL_YEAR_COHORT_OVERRIDES'] = parsed_overrides
+            to_save['SCHOOL_YEAR_COHORT_OVERRIDES'] = parsed
         except Exception:
             flash('Cohort overrides JSON is invalid. Keeping the previous value.', 'warning')
-            settings_to_update['SCHOOL_YEAR_COHORT_OVERRIDES'] = current_app.config.get('SCHOOL_YEAR_COHORT_OVERRIDES', {})
-        
-        # Update app.config immediately (runtime changes)
-        for setting_name, setting_value in settings_to_update.items():
-            current_app.config[setting_name] = setting_value
-        
-        # Try to persist to config files (best effort - don't fail if it doesn't work)
+            to_save['SCHOOL_YEAR_COHORT_OVERRIDES'] = current_app.config.get('SCHOOL_YEAR_COHORT_OVERRIDES', {})
+
+        for k, v in to_save.items():
+            current_app.config[k] = v  # live now, files get written below
+
         try:
-            config_files_map = {
+            file_map = {  # where each setting lives
                 'SECURITY_RATE_LIMITING_ENABLED': 'config/config_security.py',
                 'SECURITY_RATE_LIMIT_ATTEMPTS': 'config/config_security.py',
                 'SECURITY_RATE_LIMIT_WINDOW': 'config/config_security.py',
@@ -307,144 +298,140 @@ def settings():
                 'SIGNUP_CODE_EXPIRATION_MINUTES': 'config/config_server.py',
                 'APP_NAME': 'config/config.py',
             }
-            
-            # Group settings by config file
-            files_to_update = {}
-            for setting_name, setting_value in settings_to_update.items():
-                config_file = config_files_map.get(setting_name)
-                if config_file:
-                    if config_file not in files_to_update:
-                        files_to_update[config_file] = {}
-                    files_to_update[config_file][setting_name] = setting_value
-            
-            # Update each config file. Track per-file failures so a partial
-            # write doesn't masquerade as success.
-            persistence_errors = []
-            verification_misses = []
 
-            for config_file, settings in files_to_update.items():
-                config_path = os.path.join(current_app.base_dir, config_file)
+            per_file = {}
+            for k, v in to_save.items():
+                cfg_file = file_map.get(k)
+                if cfg_file:
+                    if cfg_file not in per_file:
+                        per_file[cfg_file] = {}
+                    per_file[cfg_file][k] = v
 
-                if not os.path.exists(config_path):
-                    persistence_errors.append(f'{config_file}: file does not exist at {config_path}')
+            errs = []
+            misses = []
+
+
+            for cfg_file, vals in per_file.items():
+                cpath = os.path.join(current_app.base_dir, cfg_file)
+
+
+
+                if not os.path.exists(cpath):  # dont create it, just report it
+                    errs.append(f'{cfg_file}: file does not exist at {cpath}')
                     continue
 
-                try:
-                    with open(config_path, 'r', encoding='utf-8') as f:
-                        config_content = f.read()
 
-                    for setting_name, setting_value in settings.items():
-                        # Use a callable replacement so re.sub does not re-interpret
-                        # backslash sequences (e.g. \n, \g) inside repr(value).
-                        if isinstance(setting_value, bool):
-                            pattern = rf'^({setting_name}\s*=\s*)(True|False)'
-                            new_token = str(setting_value)
-                        elif isinstance(setting_value, int):
-                            pattern = rf'^({setting_name}\s*=\s*)([0-9]+)'
-                            new_token = str(setting_value)
+                try:
+                    with open(cpath, 'r', encoding='utf-8') as fp:
+                        txt = fp.read()
+
+                    for k, v in vals.items():
+                        if isinstance(v, bool):
+                            pat = rf'^({k}\s*=\s*)(True|False)'  # rest of the line stays
+
+                            new_tok = str(v)
+                        elif isinstance(v, int):
+                            pat = rf'^({k}\s*=\s*)([0-9]+)'
+                            new_tok = str(v)
                         else:
-                            pattern = rf'^({setting_name}\s*=\s*)(.*)'
-                            new_token = repr(setting_value)
-                        config_content = re.sub(
-                            pattern,
-                            lambda m, t=new_token: m.group(1) + t,
-                            config_content,
+                            pat = rf'^({k}\s*=\s*)(.*)'
+                            new_tok = repr(v)  # repr so strings keep their quotes
+                        txt = re.sub(
+                            pat,
+                            lambda m, t=new_tok: m.group(1) + t,  # lambda bc a plain repl string would eat backslashes
+                            txt,
                             flags=re.MULTILINE,
                         )
 
-                    with open(config_path, 'w', encoding='utf-8') as f:
-                        f.write(config_content)
+                    with open(cpath, 'w', encoding='utf-8') as fp:
+                        fp.write(txt)
 
-                    # Read back and verify each setting actually shows the new value.
-                    # Catches silent regex misses (e.g. a key not present in the file
-                    # at all) and any post-write corruption.
-                    with open(config_path, 'r', encoding='utf-8') as f:
-                        verify_content = f.read()
-                    for setting_name, setting_value in settings.items():
-                        if isinstance(setting_value, bool):
-                            check = rf'^{setting_name}\s*=\s*{setting_value}\b'
-                        elif isinstance(setting_value, int):
-                            check = rf'^{setting_name}\s*=\s*{setting_value}\b'
+
+                    with open(cpath, 'r', encoding='utf-8') as fp:
+                        readback = fp.read()  # read it back to check it stuck
+                    for k, v in vals.items():
+                        if isinstance(v, bool):
+                            rx = rf'^{k}\s*=\s*{v}\b'
+                        elif isinstance(v, int):
+                            rx = rf'^{k}\s*=\s*{v}\b'
                         else:
-                            check = rf'^{setting_name}\s*=\s*{re.escape(repr(setting_value))}\s*$'
-                        if not re.search(check, verify_content, flags=re.MULTILINE):
-                            verification_misses.append(f'{config_file}: {setting_name} did not persist')
+                            rx = rf'^{k}\s*=\s*{re.escape(repr(v))}\s*$'
+                        if not re.search(rx, readback, flags=re.MULTILINE):
+                            misses.append(f'{cfg_file}: {k} did not persist')
 
                     current_app.logger.info(
-                        f"[Settings] persisted to {config_file}: {sorted(settings.keys())}"
+                        f"[Settings] persisted to {cfg_file}: {sorted(vals.keys())}"
                     )
                 except Exception as e:
-                    persistence_errors.append(f'{config_file}: {type(e).__name__}: {e}')
+                    errs.append(f'{cfg_file}: {type(e).__name__}: {e}')
                     current_app.logger.error(
-                        f"[Settings] failed to persist {config_file}: {e}", exc_info=True
+                        f"[Settings] failed to persist {cfg_file}: {e}", exc_info=True
                     )
         except Exception as e:
-            persistence_errors = [f'unexpected error: {type(e).__name__}: {e}']
-            verification_misses = []
+            errs = [f'unexpected error: {type(e).__name__}: {e}']
+            misses = []
             current_app.logger.error(
                 f"[Settings] outer save failure: {e}", exc_info=True
             )
 
-        persistence_failed = bool(persistence_errors) or bool(verification_misses)
-        safe_settings_to_log = _redact_sensitive(settings_to_update)
+        failed = bool(errs) or bool(misses)
+        safe = _redact_sensitive(to_save)  # no passwords in the audit log
         current_app.audit_logger.log(
             'SETTINGS_SAVED',
-            f'Settings updated by {session.get("user", "Unknown")}: {safe_settings_to_log}'
+            f'Settings updated by {session.get("user", "Unknown")}: {safe}'
         )
-        if persistence_failed:
-            details = '; '.join(persistence_errors + verification_misses)
+        if failed:
+            msg = '; '.join(errs + misses)
             flash(
-                'Settings could not be saved to disk: ' + details +
+                'Settings could not be saved to disk: ' + msg +
                 '. The change is live in this worker but will not survive a restart.',
                 'error'
             )
         else:
-            flash('✓ Settings saved successfully! Changes applied immediately.', 'success')
+            flash('Settings saved successfully! Changes applied immediately.', 'success')
         return redirect(url_for('admin.settings'))
-    
-    # GET request - just read current values from app.config
-    audit_entries = current_app.audit_logger.get_recent_entries(50)
-    current_settings = dict(current_app.config)
-    reminder_stages = current_settings.get('CHECKOUT_REMINDER_STAGES', '7,2,0,-3,-7')
-    if isinstance(reminder_stages, (list, tuple, set)):
-        current_settings['CHECKOUT_REMINDER_STAGES'] = ', '.join(str(item) for item in reminder_stages)
 
-    cohort_overrides = current_settings.get('SCHOOL_YEAR_COHORT_OVERRIDES', '{}')
-    if isinstance(cohort_overrides, dict):
-        current_settings['SCHOOL_YEAR_COHORT_OVERRIDES'] = json.dumps(cohort_overrides, indent=2)
-    elif cohort_overrides is None:
-        current_settings['SCHOOL_YEAR_COHORT_OVERRIDES'] = '{}'
+    audit = current_app.audit_logger.get_recent_entries(50)
+    cur = dict(current_app.config)
+    stages = cur.get('CHECKOUT_REMINDER_STAGES', '7,2,0,-3,-7')
+    if isinstance(stages, (list, tuple, set)):
+        cur['CHECKOUT_REMINDER_STAGES'] = ', '.join(str(x) for x in stages)
 
-    current_settings['EMAIL_PASSWORD'] = ''
-    current_settings['ADMIN_PASSWORD_HASH'] = ''
-    
+    cohort = cur.get('SCHOOL_YEAR_COHORT_OVERRIDES', '{}')
+    if isinstance(cohort, dict):
+        cur['SCHOOL_YEAR_COHORT_OVERRIDES'] = json.dumps(cohort, indent=2)
+    elif cohort is None:
+        cur['SCHOOL_YEAR_COHORT_OVERRIDES'] = '{}'
+
+    cur['EMAIL_PASSWORD'] = ''  #dont send secrets back to the page
+    cur['ADMIN_PASSWORD_HASH'] = ''
+
     return render_template('admin_settings.html',
-                         current_settings=current_settings,
+                         current_settings=cur,
                          feature_settings=current_app.feature_settings.load(),
-                         audit_entries=audit_entries,
+                         audit_entries=audit,
                          current_graduating_year=get_current_graduating_year(current_app.config),
                          config=current_app.config)
 
 
 @admin_bp.route('/settings/test-email', methods=['POST'])
 def test_email():
-    """Send a test email of the specified type to the given address."""
     from flask import current_app
     if 'user' not in session:
         return jsonify({'success': False, 'error': 'Not authenticated'}), 401
 
-    email_type = request.json.get('type', '')
-    recipient = request.json.get('recipient', '').strip()
+    etype = request.json.get('type', '')
+    to = request.json.get('recipient', '').strip()
 
-    if not recipient:
+    if not to:
         return jsonify({'success': False, 'error': 'Recipient email is required'})
 
     if not current_app.config.get('EMAIL_ENABLED', False):
         return jsonify({'success': False, 'error': 'Email notifications are disabled. Enable email in settings first.'})
 
-    email_service = current_app.email_service
-    sample_instrument = {'brand': 'Yamaha', 'type': 'Trumpet', 'uuid': 'TEST-0001'}
-    sample_request = {
+    svc = current_app.email_service
+    fake_inst = {'brand': 'Yamaha', 'type': 'Trumpet', 'uuid': 'TEST-0001'}  # fake data for the test sends
+    fake_req = {
         'student_name': 'Test Student',
         'student_id': 'S12345',
         'grad_year': '2026',
@@ -455,46 +442,46 @@ def test_email():
     }
 
     try:
-        if email_type == 'admin_notification':
-            ok = email_service.send_admin_notification([recipient], sample_request)
-        elif email_type == 'admin_daily_summary':
+        if etype == 'admin_notification':
+            ok = svc.send_admin_notification([to], fake_req)
+        elif etype == 'admin_daily_summary':
             from datetime import datetime as _dt
-            ok = email_service.send_admin_daily_summary(
-                [recipient],
-                [sample_request, {**sample_request, 'student_name': 'Second Student', 'instrument_type': 'Clarinet', 'uuid': 'TEST-0002'}],
+            ok = svc.send_admin_daily_summary(
+                [to],
+                [fake_req, {**fake_req, 'student_name': 'Second Student', 'instrument_type': 'Clarinet', 'uuid': 'TEST-0002'}],
                 _dt.now(),
             )
-        elif email_type == 'checkout_approved':
-            ok = email_service.send_student_notification(recipient, 'Test Student', sample_instrument, 'approved')
-        elif email_type == 'checkout_denied':
-            ok = email_service.send_student_notification(recipient, 'Test Student', sample_instrument, 'denied', reason='Instrument not available')
-        elif email_type == 'return_reminder':
+        elif etype == 'checkout_approved':
+            ok = svc.send_student_notification(to, 'Test Student', fake_inst, 'approved')
+        elif etype == 'checkout_denied':
+            ok = svc.send_student_notification(to, 'Test Student', fake_inst, 'denied', reason='Instrument not available')
+        elif etype == 'return_reminder':
             from datetime import datetime as _dt, timedelta
-            ok = email_service.send_return_reminder(
-                recipient, 'Test Student', sample_instrument,
+            ok = svc.send_return_reminder(
+                to, 'Test Student', fake_inst,
                 _dt.now().date() + timedelta(days=3), days_until_due=3,
             )
-        elif email_type == 'return_reminder_overdue':
+        elif etype == 'return_reminder_overdue':
             from datetime import datetime as _dt, timedelta
-            ok = email_service.send_return_reminder(
-                recipient, 'Test Student', sample_instrument,
-                _dt.now().date() - timedelta(days=2), days_until_due=-2,
+            ok = svc.send_return_reminder(
+                to, 'Test Student', fake_inst,
+                _dt.now().date() - timedelta(days=2), days_until_due=-2,  # 2 days late
             )
-        elif email_type == 'return_confirmation':
-            ok = email_service.send_return_confirmation(recipient, 'Test Student', sample_instrument)
-        elif email_type == 'renewal_notification':
+        elif etype == 'return_confirmation':
+            ok = svc.send_return_confirmation(to, 'Test Student', fake_inst)
+        elif etype == 'renewal_notification':
             from datetime import timedelta
-            new_due = datetime.now().date() + timedelta(days=180)
-            ok = email_service.send_renewal_notification(recipient, 'Test Student', sample_instrument, 'school year', new_due)
-        elif email_type == 'renewal_rejection':
-            ok = email_service.send_renewal_rejection(
-                recipient, 'Test Student', 'Yamaha Trumpet',
+            due = datetime.now().date() + timedelta(days=180)
+            ok = svc.send_renewal_notification(to, 'Test Student', fake_inst, 'school year', due)
+        elif etype == 'renewal_rejection':
+            ok = svc.send_renewal_rejection(
+                to, 'Test Student', 'Yamaha Trumpet',
                 'Graduating seniors cannot renew — please return the instrument to the music department.'
             )
         else:
-            return jsonify({'success': False, 'error': f'Unknown email type: {email_type}'})
+            return jsonify({'success': False, 'error': f'Unknown email type: {etype}'})
     except Exception as e:
-        current_app.logger.error(f"Test email error ({email_type}): {e}", exc_info=True)
+        current_app.logger.error(f"Test email error ({etype}): {e}", exc_info=True)
         return jsonify({'success': False, 'error': str(e)})
 
     if ok:
@@ -504,44 +491,44 @@ def test_email():
 
 @admin_bp.route('/user-management')
 def user_management():
-    """User management page."""
     if 'user' not in session:
         return redirect(url_for('auth.login'))
     return redirect(url_for('admin.user_menu'))
 
 
+
 @admin_bp.route('/user-menu')
 def user_menu():
-    """User menu with signup codes."""
     return redirect(url_for('admin.users'))
 
 
 @admin_bp.route('/users')
 def users():
-    """User management page — list all users, manage access."""
     if 'user' not in session:
         return redirect(url_for('auth.login'))
-    all_users = current_app.user_model.get_all_users()
-    active_codes = current_app.signup_manager.get_active_codes()
-    signup_url_base = request.host_url.rstrip('/') + url_for('auth.signup')
+
+    usr_lst = current_app.user_model.get_all_users()
+    codes = current_app.signup_manager.get_active_codes()
+    base = request.host_url.rstrip('/') + url_for('auth.signup')  # template adds ?code= on the end
+
     return render_template('admin_users.html',
                            user=session.get('user', 'Unknown'),
-                           all_users=all_users,
-                           active_codes=active_codes,
-                           signup_url_base=signup_url_base,
+                           all_users=usr_lst,
+                           active_codes=codes,
+                           signup_url_base=base,
                            config=current_app.config)
+
 
 
 @admin_bp.route('/users/delete', methods=['POST'])
 def users_delete():
-    """Remove a regular user by email."""
     if 'user' not in session:
         return redirect(url_for('auth.login'))
     email = request.form.get('email', '').strip()
     if not email:
         flash('No email provided.', 'danger')
         return redirect(url_for('admin.users'))
-    if email.lower() == current_app.config.get('ADMIN_EMAIL', '').lower():
+    if email.lower() == current_app.config.get('ADMIN_EMAIL', '').lower():  # dont lock the admin out
         flash('Cannot delete the admin account.', 'danger')
         return redirect(url_for('admin.users'))
     if current_app.user_model.delete_user(email):
@@ -551,57 +538,58 @@ def users_delete():
     return redirect(url_for('admin.users'))
 
 
+
 @admin_bp.route('/users/add', methods=['POST'])
 def users_add():
-    """Manually add a new user."""
     if 'user' not in session:
         return redirect(url_for('auth.login'))
-    first_name = request.form.get('first_name', '').strip()
-    last_name = request.form.get('last_name', '').strip()
+    fname = request.form.get('first_name', '').strip()
+    lname = request.form.get('last_name', '').strip()
     email = request.form.get('email', '').strip()
-    password = request.form.get('password', '').strip()
-    if not all([first_name, last_name, email, password]):
+    pw = request.form.get('password', '').strip()
+    if not all([fname, lname, email, pw]):
         flash('All fields are required to add a user.', 'danger')
         return redirect(url_for('admin.users'))
     if current_app.user_model.exists(email):
         flash(f'{email} is already registered.', 'warning')
         return redirect(url_for('admin.users'))
-    current_app.user_model.register(first_name, last_name, email, password)
-    flash(f'User {first_name} {last_name} ({email}) added.', 'success')
+    current_app.user_model.register(fname, lname, email, pw)
+    flash(f'User {fname} {lname} ({email}) added.', 'success')
     return redirect(url_for('admin.users'))
 
 
 @admin_bp.route('/users/invite', methods=['POST'])
 def users_invite():
-    """Generate a signup code and optionally email the invite link."""
     if 'user' not in session:
         return redirect(url_for('auth.login'))
-    recipient_email = request.form.get('invite_email', '').strip()
-    code, expires_at = current_app.signup_manager.create()
-    signup_link = request.host_url.rstrip('/') + url_for('auth.signup') + f'?code={code}'
+    to_addr = request.form.get('invite_email', '').strip()
+    code, exp = current_app.signup_manager.create()  # new code each invite
+    link = request.host_url.rstrip('/') + url_for('auth.signup') + f'?code={code}'
 
-    if recipient_email and current_app.config.get('EMAIL_ENABLED'):
-        app_name = current_app.config.get('APP_NAME', 'Instrumentify')
-        subject = f'You\'ve been invited to {app_name}'
+    if to_addr and current_app.config.get('EMAIL_ENABLED'):
+        appname = current_app.config.get('APP_NAME', 'Instrumentify')
+        subj = f'You\'ve been invited to {appname}'
         body = (
-            f'Hi,\n\nYou have been invited to join {app_name}.\n\n'
+            f'Hi,\n\nYou have been invited to join {appname}.\n\n'
             f'Click the link below (or copy it into your browser) to create your account:\n\n'
-            f'{signup_link}\n\n'
-            f'This invite link expires at {expires_at}.\n\n'
-            f'— {app_name} Admin'
+            f'{link}\n\n'
+            f'This invite link expires at {exp}.\n\n'
+            f'— {appname} Admin'
         )
+
         try:
-            current_app.email_service._send_plain(recipient_email, subject, body)
-            flash(f'Invite sent to {recipient_email}. Code: {code}', 'success')
+            current_app.email_service._send_plain(to_addr, subj, body)  # _send_plain is private but whatever
+            flash(f'Invite sent to {to_addr}. Code: {code}', 'success')
         except Exception as e:
             current_app.logger.warning(f'Invite email failed: {e}')
-            flash(f'Email failed — share this link manually: {signup_link}', 'warning')
+            flash(f'Email failed — share this link manually: {link}', 'warning')
     else:
-        flash(f'Invite link generated. Share it: {signup_link}', 'success')
+        flash(f'Invite link generated. Share it: {link}', 'success')
     return redirect(url_for('admin.users'))
 
 
-_SHELL_UNLOCK_SECONDS = 30 * 60  # 30-minute session
+
+_SHELL_UNLOCK_SECONDS = 30 * 60  # 30 min
 
 
 def _shell_is_unlocked():
@@ -609,15 +597,14 @@ def _shell_is_unlocked():
     if not ts:
         return False
     try:
-        unlocked = datetime.fromisoformat(ts)
-        return (datetime.utcnow() - unlocked).total_seconds() < _SHELL_UNLOCK_SECONDS
+        t0 = datetime.fromisoformat(ts)
+        return (datetime.utcnow() - t0).total_seconds() < _SHELL_UNLOCK_SECONDS
     except Exception:
         return False
 
 
 @admin_bp.route('/shell/lock')
 def shell_lock():
-    """Manually lock the shell session."""
     if 'user' not in session:
         return redirect(url_for('auth.login'))
     session.pop('shell_unlocked_at', None)
@@ -626,12 +613,11 @@ def shell_lock():
 
 @admin_bp.route('/shell/unlock', methods=['POST'])
 def shell_unlock():
-    """Verify admin password and grant shell access for this session."""
     if 'user' not in session:
         return redirect(url_for('auth.login'))
-    password = request.form.get('shell_password', '')
+    pw = request.form.get('shell_password', '')
     pw_hash = current_app.config.get('ADMIN_PASSWORD_HASH', '')
-    if pw_hash.startswith('$2') and bcrypt.checkpw(password.encode('utf-8'), pw_hash.encode('utf-8')):
+    if pw_hash.startswith('$2') and bcrypt.checkpw(pw.encode('utf-8'), pw_hash.encode('utf-8')):  # checkpw throws if its not a bcrypt hash
         session['shell_unlocked_at'] = datetime.utcnow().isoformat()
         return redirect(url_for('admin.shell'))
     flash('Incorrect admin password.', 'danger')
@@ -640,7 +626,6 @@ def shell_unlock():
 
 @admin_bp.route('/shell', methods=['GET', 'POST'])
 def shell():
-    """Server shell — execute commands on the host machine."""
     if 'user' not in session:
         return redirect(url_for('auth.login'))
     if request.method == 'GET':
@@ -649,20 +634,19 @@ def shell():
                                config=current_app.config,
                                shell_unlocked=_shell_is_unlocked(),
                                unlock_minutes=_SHELL_UNLOCK_SECONDS // 60)
-    # POST — execute command; require active shell unlock
     if not _shell_is_unlocked():
         return jsonify({'stdout': '', 'stderr': 'Shell session expired. Re-authenticate.', 'returncode': 403}), 403
-    cmd = request.form.get('cmd', '').strip()
+    cmd = request.form.get('cmd', '').strip()  # admin only + pw unlock
     if not cmd:
         return jsonify({'stdout': '', 'stderr': '', 'returncode': 0})
     try:
-        result = subprocess.run(
-            cmd, shell=True, capture_output=True, text=True, timeout=30
+        res = subprocess.run(
+            cmd, shell=True, capture_output=True, text=True, timeout=30  # timeout=10
         )
         return jsonify({
-            'stdout': result.stdout,
-            'stderr': result.stderr,
-            'returncode': result.returncode,
+            'stdout': res.stdout,
+            'stderr': res.stderr,
+            'returncode': res.returncode,
         })
     except subprocess.TimeoutExpired:
         return jsonify({'stdout': '', 'stderr': 'Command timed out (30s limit).', 'returncode': -1})
@@ -672,129 +656,127 @@ def shell():
 
 @admin_bp.route('/manual-checkout', methods=['GET', 'POST'])
 def manual_checkout():
-    """Manual checkout page for admin-initiated checkouts."""
     from flask import current_app
     
     if 'user' not in session:
         return redirect(url_for('auth.login'))
-    
+
     if request.method == 'POST':
-        uuid = request.form.get('uuid', '').strip()
-        student_name = request.form.get('student_name', '').strip()
-        student_email = request.form.get('student_email', '').strip()
-        student_id = request.form.get('student_id', '').strip()
-        grad_year = request.form.get('grad_year', '').strip()
-        checkout_term = request.form.get('checkout_term', '').strip()
-        condition_out = request.form.get('condition_out', 'Good')
-        notes = request.form.get('notes', '').strip()
-        override = request.form.get('override') == 'true'
-        
-        # UUID, student name, and checkout term are required. Without a term,
-        # the due date can't be computed correctly against the school year.
-        valid_terms = ('School Year', 'Summer', 'Both')
-        if not uuid or not student_name or checkout_term not in valid_terms:
-            missing = []
-            if not uuid: missing.append('UUID/Barcode')
-            if not student_name: missing.append('Student Name')
-            if checkout_term not in valid_terms: missing.append('Checkout Term')
-            flash(f'Required fields missing: {", ".join(missing)}. '
+        uid = request.form.get('uuid', '').strip()
+        stu_name = request.form.get('student_name', '').strip()
+        stu_email = request.form.get('student_email', '').strip()
+        stu_id = request.form.get('student_id', '').strip()
+        gyear = request.form.get('grad_year', '').strip()
+        term = request.form.get('checkout_term', '').strip()
+        cond = request.form.get('condition_out', 'Good')
+        note = request.form.get('notes', '').strip()
+
+        force = request.form.get('override') == 'true'  #only reassign if they asked to
+
+        terms = ('School Year', 'Summer', 'Both')
+        if not uid or not stu_name or term not in terms:
+            miss = []
+            if not uid: miss.append('UUID/Barcode')
+            if not stu_name: miss.append('Student Name')
+            if term not in terms: miss.append('Checkout Term')
+            flash(f'Required fields missing: {", ".join(miss)}. '
                   f'Note: Email, Student ID, and Grad Year are optional but recommended for record-keeping.', 'danger')
             return redirect(url_for('admin.manual_checkout'))
-        
-        # Find instrument
-        instrument = current_app.instrument_model.get_by_uuid(uuid)
-        if not instrument:
-            flash(f'Instrument with UUID {uuid} not found.', 'danger')
+
+        inst = current_app.instrument_model.get_by_uuid(uid)
+        if not inst:
+            flash(f'Instrument with UUID {uid} not found.', 'danger')
             return redirect(url_for('admin.manual_checkout'))
-        
-        if instrument.get('checked_out') == 'Yes' and not override:
-            current_student = instrument.get('student_name', 'Unknown')
-            flash(f'Instrument {uuid} is already checked out to {current_student}. '
+
+        if inst.get('checked_out') == 'Yes' and not force:
+            cur_student = inst.get('student_name', 'Unknown')
+            flash(f'Instrument {uid} is already checked out to {cur_student}. '
                   f'Use the "Override" option to reassign this instrument to a new student.', 'warning')
             return redirect(url_for('admin.manual_checkout'))
-        
-        checkout_date = datetime.now()
-        due_date = compute_due_date_for_term(
-            checkout_date,
-            checkout_term,
+
+
+
+        co_date = datetime.now()  # manual = out as of right now
+        due = compute_due_date_for_term(
+            co_date,
+            term,
             current_app.config,
-            grad_year=grad_year
+            grad_year=gyear
         )
 
-        # Perform checkout
-        success = current_app.instrument_model.update_instrument(
-            uuid,
+
+        ok = current_app.instrument_model.update_instrument(
+            uid,
             checked_out='Yes',
-            student_name=student_name,
-            student_email=student_email,
-            student_id=student_id,
-            grad_year=grad_year,
-            checkout_term=checkout_term,
-            checkout_date=checkout_date.isoformat(),
-            due_date=due_date.isoformat()
+            student_name=stu_name,
+            student_email=stu_email,
+            student_id=stu_id,
+            grad_year=gyear,
+            checkout_term=term,
+            checkout_date=co_date.isoformat(),
+            due_date=due.isoformat()
         )
-        
-        if success:
-            current_app.return_reminder_tracker.clear_for_instrument(uuid)
-            # Log checkout history
+
+        if ok:
+            current_app.return_reminder_tracker.clear_for_instrument(uid)  #old holders reminders dont carry over
             current_app.checkout_history.log_checkout(
-                uuid=uuid,
-                student_name=student_name,
-                student_email=student_email,
-                student_id=student_id,
-                grad_year=grad_year,
-                checkout_term=checkout_term,
-                condition_out=condition_out,
+                uuid=uid,
+                student_name=stu_name,
+                student_email=stu_email,
+                student_id=stu_id,
+                grad_year=gyear,
+                checkout_term=term,
+                condition_out=cond,
                 admin_user=session.get('user', 'Unknown'),
-                admin_notes=notes or f'Manual checkout - {checkout_term}'
+                admin_notes=note or f'Manual checkout - {term}'  # admin_notes=note
             )
-            
-            flash(f'Successfully checked out {instrument.get("brand")} {instrument.get("instrument_type")} to {student_name}.', 'success')
-            push_to_sheets_if_enabled('manual checkout')
+
+
+            flash(f'Successfully checked out {inst.get("brand")} {inst.get("instrument_type")} to {stu_name}.', 'success')
+            push_to_sheets_if_enabled('manual checkout')  # sheets backup
             return redirect(url_for('admin.manual_checkout'))
         else:
             flash('Failed to checkout instrument.', 'danger')
             return redirect(url_for('admin.manual_checkout'))
-    
-    # GET request - show form
-    available_instruments = [i for i in current_app.instrument_model.get_all() if i.get('checked_out') != 'Yes']
+
+    avail = [i for i in current_app.instrument_model.get_all() if i.get('checked_out') != 'Yes']  # only whats not checked out
     return render_template('admin_manual_checkout.html',
-                         instruments=available_instruments,
+                         instruments=avail,
                          term_due_dates=get_term_due_dates(current_app.config),
                          config=current_app.config)
 
 
-# Export routes
 @admin_bp.route('/export/instruments')
 def export_instruments():
-    """Export instruments to CSV."""
     from flask import current_app
     
     if 'user' not in session:
         return redirect(url_for('auth.login'))
-    
+
     if not current_app.feature_settings.get('export_functionality_enabled', True):
         flash('Export disabled: The export functionality is currently disabled by an administrator. '
               'Contact your system administrator to enable exports in the settings.', 'error')
         return redirect(url_for('instruments.list_instruments'))
-    
-    current_app.audit_logger.log('EXPORT', 'Exported instruments list')
-    
+
+    current_app.audit_logger.log('EXPORT', 'Exported instruments list')  # logged even if it fails
+
     try:
-        instruments = current_app.instrument_model.get_all()
-        
-        output = io.StringIO()
-        if instruments:
-            fieldnames = instruments[0].keys()
-            writer = csv.DictWriter(output, fieldnames=fieldnames)
-            writer.writeheader()
-            writer.writerows(instruments)
-        
-        response = make_response(output.getvalue())
-        response.headers['Content-Disposition'] = f'attachment; filename=instruments_export_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
-        response.headers['Content-Type'] = 'text/csv'
-        
-        return response
+        instrs = current_app.instrument_model.get_all()
+
+        buf = io.StringIO()
+
+        if instrs:
+            cols = instrs[0].keys()  # every row has the same keys
+            w = csv.DictWriter(buf, fieldnames=cols)
+            w.writeheader()
+            w.writerows(instrs)
+
+        resp = make_response(buf.getvalue())
+        resp.headers['Content-Disposition'] = f'attachment; filename=instruments_export_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'  # timestamp so downloads dont overwrite each other
+        resp.headers['Content-Type'] = 'text/csv'
+
+
+        return resp
     except Exception as e:
         current_app.logger.error(f"Error exporting instruments: {e}")
         flash(f'Export failed: Unable to generate instruments CSV file. '
@@ -804,38 +786,38 @@ def export_instruments():
 
 @admin_bp.route('/export/users')
 def export_users():
-    """Export users to CSV (excluding passwords)."""
     from flask import current_app
     
     if 'user' not in session:
         return redirect(url_for('auth.login'))
-    
+
     if not current_app.feature_settings.get('export_functionality_enabled', True):
         flash('Export functionality is disabled', 'error')
         return redirect(url_for('admin.dashboard'))
-    
+
     current_app.audit_logger.log('EXPORT', 'Exported users list')
-    
+
     try:
-        users = []
-        with open(current_app.user_model.csv_file, 'r', encoding='utf-8') as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                user_data = {k: v for k, v in row.items() if k != 'password'}
-                users.append(user_data)
-        
-        output = io.StringIO()
-        if users:
-            fieldnames = users[0].keys()
-            writer = csv.DictWriter(output, fieldnames=fieldnames)
-            writer.writeheader()
-            writer.writerows(users)
-        
-        response = make_response(output.getvalue())
-        response.headers['Content-Disposition'] = f'attachment; filename=users_export_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
-        response.headers['Content-Type'] = 'text/csv'
-        
-        return response
+        usr_lst = []
+        with open(current_app.user_model.csv_file, 'r', encoding='utf-8') as fh:
+            rdr = csv.DictReader(fh)
+            for row in rdr:
+                ud = {k: v for k, v in row.items() if k != 'password'}  # never export the hashes
+                usr_lst.append(ud)
+
+        buf = io.StringIO()
+        if usr_lst:
+            cols = usr_lst[0].keys()
+            w = csv.DictWriter(buf, fieldnames=cols)
+            w.writeheader()
+            w.writerows(usr_lst)
+
+        resp = make_response(buf.getvalue())
+        resp.headers['Content-Disposition'] = f'attachment; filename=users_export_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+        resp.headers['Content-Type'] = 'text/csv'
+
+
+        return resp
     except Exception as e:
         current_app.logger.error(f"Error exporting users: {e}")
         flash(f'User export failed: Unable to generate users CSV file. '
@@ -845,34 +827,34 @@ def export_users():
 
 @admin_bp.route('/export/checkout-history')
 def export_checkout_history():
-    """Export checkout history to CSV."""
     from flask import current_app
     
     if 'user' not in session:
         return redirect(url_for('auth.login'))
-    
+
     if not current_app.feature_settings.get('export_functionality_enabled', True):
         flash('Export disabled: Checkout history export is currently disabled. '
               'Enable export functionality in settings to download history.', 'error')
         return redirect(url_for('admin.dashboard'))
-    
+
     current_app.audit_logger.log('EXPORT', 'Exported checkout history')
-    
+
     try:
-        history = current_app.checkout_history.get_all()
-        
-        output = io.StringIO()
-        if history:
-            fieldnames = history[0].keys()
-            writer = csv.DictWriter(output, fieldnames=fieldnames)
-            writer.writeheader()
-            writer.writerows(history)
-        
-        response = make_response(output.getvalue())
-        response.headers['Content-Disposition'] = f'attachment; filename=checkout_history_export_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
-        response.headers['Content-Type'] = 'text/csv'
-        
-        return response
+        hist = current_app.checkout_history.get_all()
+
+        buf = io.StringIO()
+        if hist:  #empty file if theres no history yet
+            cols = hist[0].keys()
+            w = csv.DictWriter(buf, fieldnames=cols)
+            w.writeheader()
+            w.writerows(hist)
+
+        resp = make_response(buf.getvalue())
+        resp.headers['Content-Disposition'] = f'attachment; filename=checkout_history_export_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+        resp.headers['Content-Type'] = 'text/csv'
+
+
+        return resp
     except Exception as e:
         current_app.logger.error(f"Error exporting checkout history: {e}")
         flash(f'History export failed: Unable to generate checkout history CSV. '

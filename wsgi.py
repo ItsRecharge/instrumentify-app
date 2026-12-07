@@ -1,8 +1,3 @@
-"""WSGI entrypoint for gunicorn.
-
-This explicitly loads app.py to avoid the name collision with the app/ package.
-"""
-
 from __future__ import annotations
 
 import importlib.util
@@ -17,6 +12,6 @@ if _spec is None or _spec.loader is None:
     raise RuntimeError("Unable to load app.py for WSGI entrypoint")
 
 _module = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_module)
+_spec.loader.exec_module(_module)  # app.py isnt in a package so load it by path
 
 app = _module.app

@@ -1,13 +1,3 @@
-#!/usr/bin/env python3
-"""Generate the sample data set for the browser demo.
-
-Everything here is fictional: Northfield is not a real district, the people do
-not exist, and the e-mail domain is reserved for documentation. Output is a
-directory laid out exactly like the app's runtime tree (data/, static/uploads/,
-feature_settings.json) plus demo_accounts.json for the demo chrome.
-
-Usage: python tools/demo/demo_seed.py --out .cache/demo-seed
-"""
 from __future__ import annotations
 
 import argparse
@@ -22,14 +12,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 SCHOOL = "Northfield Public Schools Music"
 DOMAIN = "northfield-demo.example"
-ADMIN = {"email": f"director@{DOMAIN}", "password": "DemoDirector2026!", "first": "Alex", "last": "Rivera"}
-STAFF = {"email": f"sam.okoro@{DOMAIN}", "password": "DemoStaff2026!", "first": "Sam", "last": "Okoro"}  # assistant director
+ADMIN = {"email": f"director@{DOMAIN}", "password": "DemoDirector2026!", "first": "Alex", "last": "Rivera"}  # fake demo logins
+STAFF = {"email": f"sam.okoro@{DOMAIN}", "password": "DemoStaff2026!", "first": "Sam", "last": "Okoro"}
 
-TODAY = date(2026, 9, 7)  # frozen so the demo reads the same every day
+TODAY = date(2026, 9, 7)  # fixed date so every build looks the same
 SCHOOL_YEAR_END = date(2027, 6, 15)
 SUMMER_END = date(2027, 8, 15)
 
-# brand, type, school level, condition, notes
 INSTRUMENTS = [
     ("Yamaha", "Trumpet", "High School", "Good", "Bb, lacquer finish. Case latch replaced 2025."),
     ("Bach", "Trumpet", "High School", "Excellent", "Stradivarius 37. Reserved for jazz band lead."),
@@ -73,7 +62,7 @@ INSTRUMENTS = [
     ("Yamaha", "Acoustic Guitar", "Middle School", "Good", "Guitar class set #4."),
 ]
 
-TYPE_PREFIX = {
+TYPE_PREFIX = {  # uuid prefix per type
     "Trumpet": "TPT", "Cornet": "CNT", "Trombone": "TBN", "Alto Saxophone": "ASX", "Tenor Saxophone": "TSX",
     "Baritone Saxophone": "BSX", "Clarinet": "CLA", "Bass Clarinet": "BCL", "Flute": "FLT", "Piccolo": "PIC",
     "Oboe": "OBO", "Bassoon": "BSN", "French Horn": "FHN", "Euphonium": "EUP", "Baritone": "BAR", "Tuba": "TBA",
@@ -81,7 +70,6 @@ TYPE_PREFIX = {
     "Double Bass": "DBS", "Bass Guitar": "BGT", "Acoustic Guitar": "AGT",
 }
 
-# first, last, grad year
 STUDENTS = [
     ("Jordan", "Lee", 2027), ("Maya", "Chen", 2028), ("Riley", "Novak", 2027), ("Sam", "Patel", 2029),
     ("Priya", "Raman", 2028), ("Diego", "Alvarez", 2030), ("Hannah", "Okafor", 2031), ("Ethan", "Brooks", 2027),
@@ -89,13 +77,14 @@ STUDENTS = [
     ("Grace", "Kim", 2027), ("Omar", "Haddad", 2029), ("Lily", "Nguyen", 2032), ("Ben", "Schwartz", 2028),
 ]
 
-PHOTOS = {  # instrument type -> file in tools/demo/photos (CC0 / public domain, see ATTRIBUTION.md)
+PHOTOS = {
     "Trumpet": "trumpet", "Cornet": "trumpet", "Trombone": "trombone", "Alto Saxophone": "alto-sax",
     "Clarinet": "clarinet", "Flute": "flute", "Cello": "cello", "Violin": "violin", "Viola": "viola",
     "Snare Drum": "snare", "French Horn": "french-horn", "Tuba": "tuba", "Oboe": "oboe", "Bassoon": "bassoon",
     "Euphonium": "euphonium", "Baritone": "euphonium", "Double Bass": "double-bass",
 }
-PHOTO_MAX_PX = 1000
+PHOTO_MAX_PX = 1000  #keeps the zip small
+
 
 LOCATIONS = ["Band room cabinet A", "Band room cabinet B", "Orchestra room", "Instrument closet 114",
              "Percussion cage", "Middle school music room"]
@@ -106,33 +95,33 @@ def student_email(first: str, last: str) -> str:
 
 
 def student_id(index: int) -> str:
-    return f"NF{240000 + index * 37:06d}"
+    return f"NF{240000 + index * 37:06d}"  # fake but stable ids
+
 
 
 def build_rows(rng: random.Random):
-    counters: dict[str, int] = {}
-    instruments = []
-    history = []
-    for i, (brand, itype, level, condition, notes) in enumerate(INSTRUMENTS):
-        prefix = TYPE_PREFIX[itype]
-        counters[prefix] = counters.get(prefix, 0) + 1
-        uuid = f"{prefix}-{counters[prefix]:03d}"
-        serial = f"{brand[:2].upper()}{rng.randint(100000, 999999)}"
-        row = {
-            "brand": brand, "instrument_type": itype, "serial_number": serial, "uuid": uuid,
-            "condition": condition, "checked_out": "No", "location": rng.choice(LOCATIONS),
+    cnts: dict[str, int] = {}
+    insts = []
+    hist = []
+    for i, (brand, itype, lvl, cond, notes) in enumerate(INSTRUMENTS):
+        pre = TYPE_PREFIX[itype]
+        cnts[pre] = cnts.get(pre, 0) + 1
+        uid = f"{pre}-{cnts[pre]:03d}"
+        sn = f"{brand[:2].upper()}{rng.randint(100000, 999999)}"
+        rec = {
+            "brand": brand, "instrument_type": itype, "serial_number": sn, "uuid": uid,
+            "condition": cond, "checked_out": "No", "location": rng.choice(LOCATIONS),
             "student_name": "", "student_email": "", "grad_year": "", "student_id": "",
             "checkout_term": "", "checkout_date": "", "due_date": "", "notes": notes, "images": "",
-            "school_level": level,
+            "school_level": lvl,
         }
-        instruments.append(row)
+        insts.append(rec)
 
-    # Past checkouts (returned) to make history pages interesting.
-    for k in range(18):
-        inst = rng.choice(instruments)
+    for k in range(18):  # old returned checkouts so history isnt empty
+        inst = rng.choice(insts)
         first, last, grad = rng.choice(STUDENTS)
-        out_day = TODAY - timedelta(days=rng.randint(200, 420))
-        back_day = out_day + timedelta(days=rng.randint(60, 200))
+        d_out = TODAY - timedelta(days=rng.randint(200, 420))
+        d_back = d_out + timedelta(days=rng.randint(60, 200))
         sid = student_id(STUDENTS.index((first, last, grad)))
         base = {
             "instrument_uuid": inst["uuid"], "student_name": f"{first} {last}",
@@ -140,73 +129,72 @@ def build_rows(rng: random.Random):
             "checkout_term": "School Year", "condition_images": "", "storage_location": "local",
             "local_image_paths": "", "cloud_file_ids": "",
         }
-        history.append({**base, "timestamp": datetime.combine(out_day, datetime.min.time()).replace(hour=15, minute=rng.randint(0, 59)).isoformat(sep=" ", timespec="seconds"),
+        hist.append({**base, "timestamp": datetime.combine(d_out, datetime.min.time()).replace(hour=15, minute=rng.randint(0, 59)).isoformat(sep=" ", timespec="seconds"),
                         "action_type": "checkout", "admin_notes": "Checked out for the school year."})
-        history.append({**base, "timestamp": datetime.combine(back_day, datetime.min.time()).replace(hour=14, minute=rng.randint(0, 59)).isoformat(sep=" ", timespec="seconds"),
+        hist.append({**base, "timestamp": datetime.combine(d_back, datetime.min.time()).replace(hour=14, minute=rng.randint(0, 59)).isoformat(sep=" ", timespec="seconds"),
                         "action_type": "checkin", "admin_notes": rng.choice(["Returned in good shape.", "Returned; case needs new latch.", "Returned at end of term.", ""])})
 
-    # Current checkouts: 14 instruments out right now, mixed terms.
-    out_now = rng.sample([r for r in instruments if r["condition"] != "Poor"], 14)
-    used_students = rng.sample(STUDENTS, len(out_now))
-    for inst, (first, last, grad) in zip(out_now, used_students):
+    checked = rng.sample([r for r in insts if r["condition"] != "Poor"], 14)  #never hand out the poor ones
+    stus = rng.sample(STUDENTS, len(checked))
+    for inst, (first, last, grad) in zip(checked, stus):
         term = rng.choice(["School Year", "School Year", "School Year", "Both", "Summer"])
-        out_day = TODAY - timedelta(days=rng.randint(3, 40))
+        d_out = TODAY - timedelta(days=rng.randint(3, 40))
         due = {"School Year": SCHOOL_YEAR_END, "Both": SUMMER_END, "Summer": date(2026, 8, 15)}[term]
-        if term == "Summer":
-            out_day = date(2026, 6, 20)
+        if term == "Summer":  # summer ones went out in june
+            d_out = date(2026, 6, 20)
         inst.update({
             "checked_out": "Yes", "student_name": f"{first} {last}", "student_email": student_email(first, last),
             "grad_year": str(grad), "student_id": student_id(STUDENTS.index((first, last, grad))),
             "checkout_term": term,
-            "checkout_date": datetime.combine(out_day, datetime.min.time()).replace(hour=15, minute=rng.randint(0, 59)).isoformat(sep=" ", timespec="minutes"),
+            "checkout_date": datetime.combine(d_out, datetime.min.time()).replace(hour=15, minute=rng.randint(0, 59)).isoformat(sep=" ", timespec="minutes"),
             "due_date": due.isoformat(),
         })
-        history.append({
+        hist.append({
             "timestamp": inst["checkout_date"] + ":00", "instrument_uuid": inst["uuid"], "student_name": inst["student_name"],
             "student_email": inst["student_email"], "student_id": inst["student_id"], "grad_year": inst["grad_year"],
             "checkout_term": term, "condition_images": "", "action_type": "checkout",
             "admin_notes": "", "storage_location": "local", "local_image_paths": "", "cloud_file_ids": "",
         })
-    history.sort(key=lambda r: r["timestamp"])
-    return instruments, history
+    hist.sort(key=lambda r: r["timestamp"])
+    return insts, hist
+
 
 
 def attach_photos(instruments: list[dict], uploads: Path, rng: random.Random) -> None:
-    """Give most instruments a sample photo, resized for the bundle."""
     from PIL import Image
 
-    photos = ROOT / "tools" / "demo" / "photos"
-    cache: dict[str, bytes] = {}
-    for row in instruments:
-        slug = PHOTOS.get(row["instrument_type"])
-        if not slug or rng.random() < 0.2:  # leave some without photos, like a real closet
+    pdir = ROOT / "tools" / "demo" / "photos"
+    done: dict[str, bytes] = {}
+    for r in instruments:
+        slug = PHOTOS.get(r["instrument_type"])
+        if not slug or rng.random() < 0.2:  # some with no photo so it looks real
             continue
-        if slug not in cache:
-            with Image.open(photos / f"{slug}.jpg") as img:
+        if slug not in done:
+            with Image.open(pdir / f"{slug}.jpg") as img:
                 img = img.convert("RGB")
                 img.thumbnail((PHOTO_MAX_PX, PHOTO_MAX_PX))
                 import io
                 buf = io.BytesIO()
-                img.save(buf, "JPEG", quality=78, optimize=True, progressive=True)
-                cache[slug] = buf.getvalue()
-        name = f"{row['uuid'].lower()}-{slug}.jpg"
-        (uploads / name).write_bytes(cache[slug])
-        row["images"] = name
+                img.save(buf, "JPEG", quality=78, optimize=True, progressive=True)  # quality=85
+                done[slug] = buf.getvalue()
+        fname = f"{r['uuid'].lower()}-{slug}.jpg"
+        (uploads / fname).write_bytes(done[slug])
+        r["images"] = fname
 
 
 def write_csv(path: Path, fieldnames: list[str], rows: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
+        w = csv.DictWriter(fh, fieldnames=fieldnames)
+        w.writeheader()
+        w.writerows(rows)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", required=True)
-    parser.add_argument("--seed", type=int, default=20260907)
-    args = parser.parse_args()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--seed", type=int, default=20260907)
+    args = ap.parse_args()
     out = Path(args.out).resolve()
     if out.exists():
         shutil.rmtree(out)
@@ -214,40 +202,38 @@ def main() -> int:
     (out / "static" / "uploads").mkdir(parents=True)
 
     rng = random.Random(args.seed)
-    instruments, history = build_rows(rng)
-    attach_photos(instruments, out / "static" / "uploads", rng)
+    insts, hist = build_rows(rng)
+    attach_photos(insts, out / "static" / "uploads", rng)
 
-    instrument_fields = ["brand", "instrument_type", "serial_number", "uuid", "condition", "checked_out", "location",
+    inst_cols = ["brand", "instrument_type", "serial_number", "uuid", "condition", "checked_out", "location",
                          "student_name", "student_email", "grad_year", "student_id", "checkout_term",
                          "checkout_date", "due_date", "notes", "images", "school_level"]
-    history_fields = ["timestamp", "instrument_uuid", "student_name", "student_email", "student_id", "grad_year",
+    hist_cols = ["timestamp", "instrument_uuid", "student_name", "student_email", "student_id", "grad_year",
                       "checkout_term", "condition_images", "action_type", "admin_notes", "storage_location",
                       "local_image_paths", "cloud_file_ids"]
-    write_csv(out / "data" / "instruments.csv", instrument_fields, instruments)
-    write_csv(out / "data" / "checkout_history.csv", history_fields, history)
+    write_csv(out / "data" / "instruments.csv", inst_cols, insts)
+    write_csv(out / "data" / "checkout_history.csv", hist_cols, hist)
 
     import bcrypt
-    # Staff accounts (students never sign in; they use the public catalog and the request form).
-    users = [{"first_name": STAFF["first"], "last_name": STAFF["last"], "email": STAFF["email"],
-              "password": bcrypt.hashpw(STAFF["password"].encode(), bcrypt.gensalt(rounds=4)).decode(), "role": "user"},
+    usrs = [{"first_name": STAFF["first"], "last_name": STAFF["last"], "email": STAFF["email"],
+              "password": bcrypt.hashpw(STAFF["password"].encode(), bcrypt.gensalt(rounds=4)).decode(), "role": "user"},  # low rounds, its just the demo
              {"first_name": "Dana", "last_name": "Whitfield", "email": f"dana.whitfield@{DOMAIN}",
               "password": bcrypt.hashpw(b"Orchestra-2026!", bcrypt.gensalt(rounds=4)).decode(), "role": "user"}]
-    write_csv(out / "data" / "users.csv", ["first_name", "last_name", "email", "password", "role"], users)
+    write_csv(out / "data" / "users.csv", ["first_name", "last_name", "email", "password", "role"], usrs)
 
-    (out / "data" / ".initialized").write_text(datetime(2026, 8, 20, 9, 0).isoformat() + "\n")
+    (out / "data" / ".initialized").write_text(datetime(2026, 8, 20, 9, 0).isoformat() + "\n")  # skips the setup wizard
     shutil.copy2(ROOT / "feature_settings.json", out / "feature_settings.json")
 
-    # Pending checkout requests, as they would arrive from the Google Form (row numbers are sheet rows).
-    available = [r for r in instruments if r["checked_out"] == "No" and r["condition"] != "Poor"]
-    picks = rng.sample(available, 3)
-    requesters = [s for s in STUDENTS if s[0] not in {"Jordan", "Maya"}][:4]
-    requests = []
-    for i, ((first, last, grad), inst) in enumerate(zip(requesters, picks + [None])):
-        submitted = datetime.combine(TODAY - timedelta(days=3 - i), datetime.min.time()).replace(hour=16 + i, minute=7 * (i + 1))
-        requests.append({
+    avail = [r for r in insts if r["checked_out"] == "No" and r["condition"] != "Poor"]
+    picks = rng.sample(avail, 3)
+    reqers = [s for s in STUDENTS if s[0] not in {"Jordan", "Maya"}][:4]
+    reqs = []
+    for i, ((first, last, grad), inst) in enumerate(zip(reqers, picks + [None])):
+        when = datetime.combine(TODAY - timedelta(days=3 - i), datetime.min.time()).replace(hour=16 + i, minute=7 * (i + 1))
+        reqs.append({
             "row_number": 2 + i,
-            "timestamp": submitted.strftime("%m/%d/%Y %H:%M:%S"),
-            "uuid": inst["uuid"] if inst else "TPT-099",
+            "timestamp": when.strftime("%m/%d/%Y %H:%M:%S"),
+            "uuid": inst["uuid"] if inst else "TPT-099",  #last one points at a uuid that doesnt exist
             "student_name": f"{first} {last}",
             "student_email": student_email(first, last),
             "student_id": student_id(STUDENTS.index((first, last, grad))),
@@ -255,9 +241,9 @@ def main() -> int:
             "checkout_term": ["School Year", "School Year", "Both", "School Year"][i],
             "condition_images": "",
         })
-    (out / "demo_requests.json").write_text(json.dumps(requests, indent=2))
+    (out / "demo_requests.json").write_text(json.dumps(reqs, indent=2))
 
-    accounts = {
+    accts = {
         "school": SCHOOL,
         "start": "/",
         "accounts": {
@@ -265,9 +251,10 @@ def main() -> int:
             "staff": {"email": STAFF["email"], "password": STAFF["password"], "home": "/admin/dashboard"},
         },
     }
-    (out / "demo_accounts.json").write_text(json.dumps(accounts, indent=2))
-    print(f"seed written to {out}: {len(instruments)} instruments, {len(history)} history rows, {len(users)} users")
+    (out / "demo_accounts.json").write_text(json.dumps(accts, indent=2))
+    print(f"seed written to {out}: {len(insts)} instruments, {len(hist)} history rows, {len(usrs)} users")
     return 0
+
 
 
 if __name__ == "__main__":

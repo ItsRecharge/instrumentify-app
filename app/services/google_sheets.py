@@ -1,5 +1,3 @@
-"""Google Sheets integration service."""
-
 import csv
 import logging
 import random
@@ -10,13 +8,8 @@ logger = logging.getLogger(__name__)
 
 
 def _classify_sheets_error(exc):
-    """Categorize a Sheets/Drive exception into a human-actionable kind.
-
-    Returns one of: 'auth', 'quota', 'not_found', 'network', 'unknown'.
-    Used by callers to flash a useful error message instead of a stack trace.
-    """
     msg = str(exc).lower()
-    if 'invalid_grant' in msg or '401' in msg or 'unauthorized' in msg or 'permission' in msg:
+    if 'invalid_grant' in msg or '401' in msg or 'unauthorized' in msg or 'permission' in msg:  # string matching the error, gspread doesnt give codes
         return 'auth'
     if '429' in msg or 'quota' in msg or 'rate' in msg:
         return 'quota'
@@ -26,56 +19,44 @@ def _classify_sheets_error(exc):
         return 'network'
     return 'unknown'
 
-# Per-call HTTP timeout for Sheets/Drive operations. Without this, a hung
-# Google API can block a Gunicorn worker indefinitely and starve the pool.
+
 SHEETS_HTTP_TIMEOUT_SECONDS = 30
-# Cap total time spent in retry+backoff so a single request can't block forever
-# on persistent quota errors.
-SHEETS_RETRY_TOTAL_BUDGET_SECONDS = 15
+SHEETS_RETRY_TOTAL_BUDGET_SECONDS = 15  # dont retry past this or the page times out
 
 
 def _sheets_retry(func, max_attempts=3, base_delay=1.0):
-    """Call func(), retrying up to max_attempts times on quota / transient errors.
-
-    Retries respect SHEETS_RETRY_TOTAL_BUDGET_SECONDS — once the budget is spent,
-    the original exception is re-raised even if attempts remain.
-    """
-    last_exc = None
-    started = time.monotonic()
+    last_err = None
+    t0 = time.monotonic()
     for attempt in range(max_attempts):
         try:
             return func()
         except Exception as e:
-            err_str = str(e)
-            retryable = (
-                '429' in err_str
-                or '500' in err_str
-                or '503' in err_str
-                or 'quota' in err_str.lower()
-                or 'rate' in err_str.lower()
-                or 'timeout' in err_str.lower()
-                or 'service unavailable' in err_str.lower()
+            es = str(e)
+            can_retry = (
+                '429' in es
+                or '500' in es
+                or '503' in es
+                or 'quota' in es.lower()
+                or 'rate' in es.lower()
+                or 'timeout' in es.lower()
+                or 'service unavailable' in es.lower()
             )
-            elapsed = time.monotonic() - started
-            if retryable and attempt < max_attempts - 1 and elapsed < SHEETS_RETRY_TOTAL_BUDGET_SECONDS:
-                delay = base_delay * (2 ** attempt) + random.uniform(0, 0.5)
-                # Don't sleep past the total budget.
-                remaining = SHEETS_RETRY_TOTAL_BUDGET_SECONDS - elapsed
-                if delay > remaining:
-                    delay = max(0.0, remaining)
-                time.sleep(delay)
-                last_exc = e
+            spent = time.monotonic() - t0
+            if can_retry and attempt < max_attempts - 1 and spent < SHEETS_RETRY_TOTAL_BUDGET_SECONDS:
+                wait = base_delay * (2 ** attempt) + random.uniform(0, 0.5)
+                left = SHEETS_RETRY_TOTAL_BUDGET_SECONDS - spent
+                if wait > left:  #dont sleep past the budget
+                    wait = max(0.0, left)
+                time.sleep(wait)
+                last_err = e
                 continue
             raise
-    if last_exc:
-        raise last_exc
+    if last_err:
+        raise last_err
 
 
 class GoogleSheetsService:
-    """Handle Google Sheets backup and Google Forms integration."""
-    
     def __init__(self, config, instruments_csv, instrument_model=None):
-        # Keep a live reference to app.config so admin toggles take effect at runtime
         self.config = config
         self.credentials_file = config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', '')
         self.backup_spreadsheet_id = config.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', '')
@@ -83,551 +64,496 @@ class GoogleSheetsService:
         self.forms_spreadsheet_id = config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', '')
         self.forms_worksheet_name = config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', '')
         self.instruments_csv = instruments_csv
-        # Reference to InstrumentModel so we can invalidate its cache after a pull
-        # rewrites the underlying CSV. Without this, restored data is invisible
-        # for up to the cache TTL (~5 min).
         self.instrument_model = instrument_model
-        # Simple in-memory cache for form responses to avoid repeated Sheets reads
         self._requests_cache = {}
         self._renewal_cache = {}
-        # Cached gspread client — avoids re-authenticating on every API call
         self._gspread_client = None
-        # Kind of the most recent failure (one of the strings returned by
-        # _classify_sheets_error), or None if the last call succeeded. Callers
-        # use this to render a specific flash message after a False/[]/None.
         self.last_error_kind = None
         self.last_error_message = ''
-    
-    def _get_gspread_client(self):
-        """Return a cached gspread client, creating one if not yet initialized.
 
-        The underlying HTTP session has an explicit socket timeout so a hung
-        Google API call cannot block a request thread indefinitely.
-        """
+
+    def _get_gspread_client(self):
         if self._gspread_client is not None:
             return self._gspread_client
         import gspread
         from google.oauth2.service_account import Credentials
         from google.auth.transport.requests import AuthorizedSession
-        scopes = ["https://www.googleapis.com/auth/spreadsheets"]
-        creds = Credentials.from_service_account_file(
+        scope_lst = ["https://www.googleapis.com/auth/spreadsheets"]
+        cr = Credentials.from_service_account_file(
             self.config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', self.credentials_file),
-            scopes=scopes,
+            scopes=scope_lst,
         )
-        client = gspread.authorize(creds)
-        # gspread uses self.session for HTTP. Subclass AuthorizedSession to apply
-        # a default per-request timeout so every Sheets call has a bounded wait.
+        gc = gspread.authorize(cr)
         try:
             class _TimeoutSession(AuthorizedSession):
                 def request(self, method, url, **kwargs):
-                    kwargs.setdefault('timeout', SHEETS_HTTP_TIMEOUT_SECONDS)
+                    kwargs.setdefault('timeout', SHEETS_HTTP_TIMEOUT_SECONDS)  # gspread has no timeout by default, requests can hang forever
                     return super().request(method, url, **kwargs)
-            client.session = _TimeoutSession(creds)
+            gc.session = _TimeoutSession(cr)  # hacky but works
         except Exception:
-            # Best-effort: if gspread internals change, fall back to retry budget.
             pass
-        self._gspread_client = client
+        self._gspread_client = gc
         return self._gspread_client
 
     def push_instruments(self):
-        """Push instruments CSV to Google Sheets backup."""
-        config = self.config
-        if not config.get('GOOGLE_SHEETS_ENABLED', False):
+        cfg = self.config
+        if not cfg.get('GOOGLE_SHEETS_ENABLED', False):
             return False
 
         try:
-            client = self._get_gspread_client()
+            gc = self._get_gspread_client()
 
             def _open():
-                sheet = client.open_by_key(config.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', self.backup_spreadsheet_id))
-                return sheet.worksheet(config.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', self.backup_worksheet_name))
+                sh = gc.open_by_key(cfg.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', self.backup_spreadsheet_id))
+                return sh.worksheet(cfg.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', self.backup_worksheet_name))
 
-            ws = _sheets_retry(_open)
 
-            rows = []
+            wks = _sheets_retry(_open)
+
+            data_rows = []
             with locked_file_path(self.instruments_csv):
                 with open(self.instruments_csv, 'r', encoding='utf-8') as f:
-                    reader = csv.reader(f)
-                    rows = list(reader)
+                    rdr = csv.reader(f)
+                    data_rows = list(rdr)
 
-            _sheets_retry(ws.clear)
-            if rows:
-                _sheets_retry(lambda: ws.update('A1', rows))
+            _sheets_retry(wks.clear)  # clear first or old rows stick around at the bottom
+            if data_rows:
+                _sheets_retry(lambda: wks.update('A1', data_rows))  # _sheets_retry(lambda: wks.update(data_rows))
+
 
             self.last_error_kind = None
             self.last_error_message = ''
             logger.info("Instruments pushed to Google Sheets")
             return True
         except Exception as e:
-            kind = _classify_sheets_error(e)
-            self.last_error_kind = kind
+            k = _classify_sheets_error(e)
+            self.last_error_kind = k
             self.last_error_message = str(e)
-            if kind == 'auth':
+            if k == 'auth':
                 self._gspread_client = None
-            logger.error(f"Error pushing to Google Sheets ({kind}): {e}", exc_info=True)
+
+            logger.error(f"Error pushing to Google Sheets ({k}): {e}", exc_info=True)
             return False
-    
+
     def pull_instruments(self):
-        """Pull instruments data from Google Sheets backup."""
-        config = self.config
-        if not config.get('GOOGLE_SHEETS_ENABLED', False):
+        cfg = self.config
+        if not cfg.get('GOOGLE_SHEETS_ENABLED', False):
             return False
 
         try:
-            client = self._get_gspread_client()
+            gc = self._get_gspread_client()
+
 
             def _open():
-                sheet = client.open_by_key(config.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', self.backup_spreadsheet_id))
-                return sheet.worksheet(config.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', self.backup_worksheet_name))
+                sh = gc.open_by_key(cfg.get('GOOGLE_SHEETS_BACKUP_SPREADSHEET_ID', self.backup_spreadsheet_id))
+                return sh.worksheet(cfg.get('GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME', self.backup_worksheet_name))
 
-            ws = _sheets_retry(_open)
-            all_values = _sheets_retry(ws.get_all_values)
+            wks = _sheets_retry(_open)
+            vals = _sheets_retry(wks.get_all_values)
 
-            # Refuse to clobber a populated local CSV with an empty/header-only
-            # remote sheet — that would silently destroy the entire inventory.
-            # If someone genuinely wants to wipe local data, they can clear the
-            # local file directly.
-            if not all_values or len(all_values) <= 1:
+            if not vals or len(vals) <= 1:  # header only = something went wrong, dont wipe the csv
                 self.last_error_kind = 'not_found'
+
                 self.last_error_message = (
-                    f'Sheets backup contained {len(all_values)} row(s) — '
+                    f'Sheets backup contained {len(vals)} row(s) — '
                     'refused to overwrite local CSV with empty data.'
                 )
                 logger.error(
-                    f"pull_instruments aborted: remote sheet has {len(all_values)} rows "
+                    f"pull_instruments aborted: remote sheet has {len(vals)} rows "
                     "(would have wiped local data)"
                 )
                 return False
 
             with locked_file_path(self.instruments_csv):
                 with open(self.instruments_csv, 'w', newline='', encoding='utf-8') as f:
-                    writer = csv.writer(f)
-                    writer.writerows(all_values)
+                    w = csv.writer(f)
+                    w.writerows(vals)
 
-            # The CSV was just rewritten under the model's feet; drop the cache
-            # so the next read returns the restored rows instead of stale ones.
             if self.instrument_model is not None:
                 try:
-                    self.instrument_model._invalidate_cache()
-                except Exception as cache_err:
-                    logger.warning(f"Failed to invalidate instrument cache after pull: {cache_err}")
+                    self.instrument_model._invalidate_cache()  #private but whatever
+                except Exception as ce:
+                    logger.warning(f"Failed to invalidate instrument cache after pull: {ce}")
 
             self.last_error_kind = None
             self.last_error_message = ''
-            logger.info(f"Instruments restored from Google Sheets ({len(all_values) - 1} row(s))")
+            logger.info(f"Instruments restored from Google Sheets ({len(vals) - 1} row(s))")
             return True
         except Exception as e:
-            kind = _classify_sheets_error(e)
-            self.last_error_kind = kind
+            k = _classify_sheets_error(e)
+            self.last_error_kind = k
             self.last_error_message = str(e)
-            if kind == 'auth':
+            if k == 'auth':
                 self._gspread_client = None
-            logger.error(f"Error pulling from Google Sheets ({kind}): {e}", exc_info=True)
+            logger.error(f"Error pulling from Google Sheets ({k}): {e}", exc_info=True)
             return False
-    
+
     def _get_cached_requests(self, include_processed, ttl_seconds):
-        """Return cached requests if still fresh."""
-        cache_key = f"requests_{include_processed}"
-        cached = self._requests_cache.get(cache_key)
-        if not cached:
+        ck = f"requests_{include_processed}"
+        hit = self._requests_cache.get(ck)
+        if not hit:
             return None
-        ts, data = cached
-        if time.time() - ts <= ttl_seconds:
-            return data
+        when, payload = hit
+        if time.time() - when <= ttl_seconds:  # if time.time() - when < ttl_seconds:
+            return payload
         return None
 
+
     def invalidate_requests_cache(self):
-        """Clear cached checkout requests (after approve/deny)."""
         self._requests_cache = {}
 
+
     def describe_last_error(self):
-        """Return an admin-friendly description of the last failure, or '' if none."""
-        kind = self.last_error_kind
-        if not kind:
+        k = self.last_error_kind
+        if not k:
             return ''
-        # If we have a precise inline message (e.g. the empty-sheet guard),
-        # surface it directly so the admin sees what actually happened.
-        if self.last_error_message and 'refused to overwrite' in self.last_error_message:
+        if self.last_error_message and 'refused to overwrite' in self.last_error_message:  # already a good message, just show it
             return self.last_error_message
-        suffixes = {
+        msgs = {
             'auth': 'Google credentials are invalid or expired — re-upload the service-account JSON.',
             'quota': 'Google API quota exceeded — please retry in a minute.',
             'not_found': 'Spreadsheet or worksheet was not found — check the IDs in config.',
             'network': 'Network error talking to Google — check connectivity and retry.',
             'unknown': 'Unexpected error talking to Google Sheets — see logs/errors.log.',
         }
-        return suffixes.get(kind, suffixes['unknown'])
+        return msgs.get(k, msgs['unknown'])
 
     def get_checkout_requests(self, instrument_model, include_processed=False, use_cache=True, cache_ttl=60):
-        """
-        Fetch checkout requests from Google Form responses sheet.
-        
-        Args:
-            instrument_model: InstrumentModel instance for enrichment
-            include_processed: Include already-processed requests
-        
-        Returns:
-            List of request dictionaries
-        """
-        config = self.config
-        if not config.get('GOOGLE_SHEETS_ENABLED', False):
+        cfg = self.config
+        if not cfg.get('GOOGLE_SHEETS_ENABLED', False):
             return []
 
         if use_cache:
-            cached = self._get_cached_requests(include_processed, cache_ttl)
-            if cached is not None:
-                return cached
-        
+            hit = self._get_cached_requests(include_processed, cache_ttl)
+            if hit is not None:
+                return hit
+
         try:
-            client = self._get_gspread_client()
+            gc = self._get_gspread_client()
 
             def _open_forms():
-                sheet = client.open_by_key(config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
-                return sheet.worksheet(config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', self.forms_worksheet_name))
+                sh = gc.open_by_key(cfg.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
+                return sh.worksheet(cfg.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', self.forms_worksheet_name))
 
-            ws = _sheets_retry(_open_forms)
-            all_values = _sheets_retry(ws.get_all_values)
-            if not all_values:
+            wks = _sheets_retry(_open_forms)
+            vals = _sheets_retry(wks.get_all_values)
+            if not vals:
                 return []
+
+            hdr = vals[0]
+
+
+            instr_lst = instrument_model.get_all()
+            by_uuid = {i.get('uuid'): i for i in instr_lst}
             
-            header = all_values[0]
-            
-            # Load instruments for enrichment
-            instruments_list = instrument_model.get_all()
-            instruments_by_uuid = {i.get('uuid'): i for i in instruments_list}
-            
-            # Import CheckoutRequestTracker here to avoid circular import
             from app.models.checkout import CheckoutRequestTracker
             import os
             
-            # Use config from initialization instead of importing mid-function
-            checkout_csv = os.path.join(os.path.dirname(self.instruments_csv), 'checkout_requests.csv')
-            tracker = CheckoutRequestTracker(checkout_csv)
-            statuses = tracker.get_all_statuses()
-            
-            requests = []
-            for idx, row in enumerate(all_values[1:], start=2):
-                mapped = self._map_checkout_fields(header, row)
-                status = statuses.get(idx, {}).get('status', 'pending')
-                
-                if not include_processed and status != 'pending':
+            co_csv = os.path.join(os.path.dirname(self.instruments_csv), 'checkout_requests.csv')
+            trk = CheckoutRequestTracker(co_csv)
+            sts = trk.get_all_statuses()
+
+            reqs = []
+            for idx, row in enumerate(vals[1:], start=2):
+                m = self._map_checkout_fields(hdr, row)
+                st = sts.get(idx, {}).get('status', 'pending')
+
+                if not include_processed and st != 'pending':
                     continue
-                
-                # Enrich with instrument details
-                uuid = mapped.get('uuid', '')
-                instrument = instruments_by_uuid.get(uuid, {})
-                
-                requests.append({
+
+                uid = m.get('uuid', '')
+                inst = by_uuid.get(uid, {})
+
+                reqs.append({
                     'row_number': idx,
-                    'status': status,
-                    **mapped,
-                    'instrument_brand': instrument.get('brand', 'N/A'),
-                    'instrument_type': instrument.get('instrument_type', 'N/A'),
-                    'instrument_condition': instrument.get('condition', 'N/A'),
-                    'instrument_images': instrument.get('images', ''),
-                    'instrument_uuid': instrument.get('uuid', ''),
-                    'instrument_found': bool(instrument),
+                    'status': st,
+                    **m,
+                    'instrument_brand': inst.get('brand', 'N/A'),
+                    'instrument_type': inst.get('instrument_type', 'N/A'),
+                    'instrument_condition': inst.get('condition', 'N/A'),
+                    'instrument_images': inst.get('images', ''),
+                    'instrument_uuid': inst.get('uuid', ''),
+                    'instrument_found': bool(inst),
                 })
-            
+
+
             if use_cache:
-                cache_key = f"requests_{include_processed}"
-                self._requests_cache[cache_key] = (time.time(), requests)
+                ck = f"requests_{include_processed}"
+                self._requests_cache[ck] = (time.time(), reqs)  # cache it, the sheets api is slow
             self.last_error_kind = None
             self.last_error_message = ''
-            return requests
+            return reqs
         except Exception as e:
-            kind = _classify_sheets_error(e)
-            self.last_error_kind = kind
+            k = _classify_sheets_error(e)
+            self.last_error_kind = k
             self.last_error_message = str(e)
-            if kind == 'auth':
+            if k == 'auth':
                 self._gspread_client = None
-            logger.error(f"Error fetching checkout requests ({kind}): {e}", exc_info=True)
+            logger.error(f"Error fetching checkout requests ({k}): {e}", exc_info=True)
             return []
 
     def get_single_request(self, row_number):
-        """Fetch a single checkout request by row number."""
-        config = self.config
-        if not config.get('GOOGLE_SHEETS_ENABLED', False):
+        cfg = self.config
+        if not cfg.get('GOOGLE_SHEETS_ENABLED', False):
             return None
-        
+
+
         try:
-            client = self._get_gspread_client()
+            gc = self._get_gspread_client()
+
 
             def _open_forms():
-                sheet = client.open_by_key(config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
-                return sheet.worksheet(config.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', self.forms_worksheet_name))
+                sh = gc.open_by_key(cfg.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
+                return sh.worksheet(cfg.get('GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME', self.forms_worksheet_name))
 
-            ws = _sheets_retry(_open_forms)
-            header = _sheets_retry(lambda: ws.row_values(1))
-            row_values = _sheets_retry(lambda: ws.row_values(row_number))
+            wks = _sheets_retry(_open_forms)
+            hdr = _sheets_retry(lambda: wks.row_values(1))
+            rvals = _sheets_retry(lambda: wks.row_values(row_number))
 
-            if not row_values:
+            if not rvals:
                 return None
+
+            m = self._map_checkout_fields(hdr, rvals)  # row 1 is the header so row_number lines up w the sheet
             
-            mapped = self._map_checkout_fields(header, row_values)
-            
-            # Import CheckoutRequestTracker here
             from app.models.checkout import CheckoutRequestTracker
             import os
             
-            # Use config from initialization instead of importing mid-function
-            checkout_csv = os.path.join(os.path.dirname(self.instruments_csv), 'checkout_requests.csv')
-            tracker = CheckoutRequestTracker(checkout_csv)
-            statuses = tracker.get_all_statuses()
-            
-            mapped['status'] = statuses.get(row_number, {}).get('status', 'pending')
-            mapped['row_number'] = row_number
+            co_csv = os.path.join(os.path.dirname(self.instruments_csv), 'checkout_requests.csv')
+            trk = CheckoutRequestTracker(co_csv)
+            sts = trk.get_all_statuses()
+
+            m['status'] = sts.get(row_number, {}).get('status', 'pending')
+            m['row_number'] = row_number
+
             self.last_error_kind = None
             self.last_error_message = ''
-            return mapped
+            return m
         except Exception as e:
-            kind = _classify_sheets_error(e)
-            self.last_error_kind = kind
+            k = _classify_sheets_error(e)
+            self.last_error_kind = k
             self.last_error_message = str(e)
-            if kind == 'auth':
+            if k == 'auth':
                 self._gspread_client = None
-            logger.error(f"Error fetching checkout row {row_number} ({kind}): {e}", exc_info=True)
+            logger.error(f"Error fetching checkout row {row_number} ({k}): {e}", exc_info=True)
             return None
-    
+
     def _map_checkout_fields(self, header, row_values):
-        """Map raw Google Form row to normalized field names."""
-        header_map = {header[i].strip().lower(): i for i in range(len(header))}
-        
+        hmap = {header[i].strip().lower(): i for i in range(len(header))}
+
         def pick(*keys):
-            """Try multiple header variations."""
             for key in keys:
-                idx = header_map.get(key.lower())
-                if idx is not None and idx < len(row_values):
-                    return row_values[idx].strip()
+                j = hmap.get(key.lower())
+                if j is not None and j < len(row_values):
+                    return row_values[j].strip()
             return ''
-        
-        # Extract condition images
-        condition_images = pick(
+
+        imgs = pick(
             'condition images',
-            'instrument condition images',
+            'instrument condition images',  # older form wording
             'images',
             'photos',
             'attachments',
             'upload'
         )
-        
-        # Fallback: scan for Drive URLs
-        if not condition_images:
+
+        if not imgs:
             for i in range(len(row_values) - 1, -1, -1):
-                val = row_values[i].strip() if i < len(row_values) else ''
-                if 'drive.google.com' in val.lower():
-                    condition_images = val
+                v = row_values[i].strip() if i < len(row_values) else ''
+                if 'drive.google.com' in v.lower():
+                    imgs = v
                     break
-        
+
         return {
             'timestamp': pick('timestamp'),
             'uuid': pick('instrument uuid (barcode)', 'instrument uuid', 'barcode', 'uuid'),
             'student_name': pick('full name', 'student name', 'name'),
             'student_email': pick('email address', 'email', 'student email'),
             'student_id': pick('student id number', 'student id', 'id'),
-            'grad_year': pick('student year of graduation (full year)', 'graduation year', 'grad year', 'graduation'),
+            'grad_year': pick('student year of graduation (full year)', 'graduation year', 'grad year', 'graduation'),  # whatever the form question is called
             'checkout_term': pick('checkout term', 'term', 'checkout period'),
-            'condition_images': condition_images,
+            'condition_images': imgs,
         }
 
     def invalidate_renewal_cache(self):
-        """Clear cached renewal requests (after approve/deny)."""
         self._renewal_cache = {}
 
     def get_renewal_requests(self, instrument_model, include_processed=False, use_cache=True, cache_ttl=60):
-        """
-        Fetch renewal requests from Google Form responses sheet (Form Responses 2).
-
-        Args:
-            instrument_model: InstrumentModel instance for enrichment
-            include_processed: Include already-processed requests
-
-        Returns:
-            List of request dictionaries
-        """
-        from app.utils.helpers import get_current_graduating_year, is_within_renewal_window
-        config = self.config
-        if not config.get('GOOGLE_SHEETS_ENABLED', False):
+        from app.utils.helpers import get_current_graduating_year, is_within_renewal_window  #lazy import
+        cfg = self.config
+        if not cfg.get('GOOGLE_SHEETS_ENABLED', False):
             return []
 
         if use_cache:
-            cache_key = f"renewal_requests_{include_processed}"
-            cached = self._renewal_cache.get(cache_key)
-            if cached:
-                ts, data = cached
-                if time.time() - ts <= cache_ttl:
-                    return data
+            ck = f"renewal_requests_{include_processed}"
+            hit = self._renewal_cache.get(ck)
+            if hit:
+                when, payload = hit
+                if time.time() - when <= cache_ttl:
+                    return payload
+
 
         try:
-            client = self._get_gspread_client()
+            gc = self._get_gspread_client()
 
             def _open_renewal():
-                sheet = client.open_by_key(config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
-                return sheet.worksheet(config.get('GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME', 'Form Responses 2'))
+                sh = gc.open_by_key(cfg.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
+                return sh.worksheet(cfg.get('GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME', 'Form Responses 2'))
 
-            ws = _sheets_retry(_open_renewal)
-            all_values = _sheets_retry(ws.get_all_values)
-            if not all_values:
+
+            wks = _sheets_retry(_open_renewal)
+            vals = _sheets_retry(wks.get_all_values)
+            if not vals:
                 return []
 
-            header = all_values[0]
+            hdr = vals[0]
 
-            # Load instruments for enrichment
-            instruments_list = instrument_model.get_all()
-            instruments_by_uuid = {i.get('uuid'): i for i in instruments_list}
+            instr_lst = instrument_model.get_all()
+            by_uuid = {i.get('uuid'): i for i in instr_lst}
 
             from app.models.checkout import RenewalRequestTracker
             import os
 
-            renewal_csv = os.path.join(
+            ren_csv = os.path.join(
                 os.path.dirname(self.instruments_csv),
-                os.path.basename(config.get('RENEWAL_REQUESTS_CSV_FILENAME', 'data/renewal_requests.csv'))
+                os.path.basename(cfg.get('RENEWAL_REQUESTS_CSV_FILENAME', 'data/renewal_requests.csv'))
             )
-            tracker = RenewalRequestTracker(renewal_csv)
-            statuses = tracker.get_all_statuses()
+            trk = RenewalRequestTracker(ren_csv)
+            sts = trk.get_all_statuses()
 
-            requests = []
-            for idx, row in enumerate(all_values[1:], start=2):
-                mapped = self._map_renewal_fields(header, row)
-                status = statuses.get(idx, {}).get('status', 'pending')
+            reqs = []
+            for idx, row in enumerate(vals[1:], start=2):
+                m = self._map_renewal_fields(hdr, row)
+                st = sts.get(idx, {}).get('status', 'pending')
 
-                if not include_processed and status != 'pending':
+                if not include_processed and st != 'pending':
                     continue
 
-                uuid = mapped.get('uuid', '')
-                instrument = instruments_by_uuid.get(uuid, {})
 
-                instrument_email = (instrument.get('student_email') or '').strip().lower()
-                instrument_id    = (instrument.get('student_id') or '').strip()
-                submitted_email = mapped.get('student_email', '').strip().lower()
-                submitted_id = mapped.get('student_id', '').strip()
+                uid = m.get('uuid', '')
+                inst = by_uuid.get(uid, {})
 
-                # Tri-state comparisons:
-                # True  -> definite match
-                # False -> definite mismatch
-                # None  -> cannot compare because stored record is missing data
-                email_match = None if not instrument_email else (submitted_email == instrument_email)
-                id_match = None if not instrument_id else (submitted_id == instrument_id)
-                grad_year   = instrument.get('grad_year', '')
-                focus_year  = get_current_graduating_year(config)
+
+
+                inst_email = (inst.get('student_email') or '').strip().lower()
+                inst_id    = (inst.get('student_id') or '').strip()
+                sub_email = m.get('student_email', '').strip().lower()
+                sub_id = m.get('student_id', '').strip()
+
+                email_match = None if not inst_email else (sub_email == inst_email)  # none = nothing on file to compare
+                id_match = None if not inst_id else (sub_id == inst_id)
+                grad_year   = inst.get('grad_year', '')
+                senior_yr  = get_current_graduating_year(cfg)
                 try:
-                    is_senior = bool(grad_year) and int(grad_year) <= focus_year
+                    is_senior = bool(grad_year) and int(grad_year) <= senior_yr  # seniors cant renew past graduation
                 except (ValueError, TypeError):
                     is_senior = False
 
-                # Renewal acceptance window: reject submissions outside the
-                # configured month-window before the instrument's due date.
-                # Skipped when the instrument is missing or has no due_date —
-                # those cases are handled by the existing not-checked-out logic.
-                window_ok = True
-                window_reason = None
-                instrument_due_date = instrument.get('due_date', '') if instrument else ''
-                submission_timestamp = mapped.get('timestamp', '')
-                if instrument_due_date and submission_timestamp:
-                    window_ok, window_reason = is_within_renewal_window(
-                        submission_timestamp, instrument_due_date, config
+                in_window = True
+                why = None
+                due = inst.get('due_date', '') if inst else ''
+                sub_ts = m.get('timestamp', '')
+                if due and sub_ts:
+                    in_window, why = is_within_renewal_window(  # renewals only open the last couple months
+                        sub_ts, due, cfg
                     )
 
-                requests.append({
+                reqs.append({
                     'row_number': idx,
-                    'status': status,
-                    **mapped,
+                    'status': st,
+                    **m,
                     'type': 'renewal',
-                    'student_name': instrument.get('student_name', ''),
-                    # Renewal forms typically don't re-ask grad year; fall back to
-                    # the instrument record so the UI can still show it.
-                    'grad_year': mapped.get('grad_year') or grad_year or '',
-                    'instrument_brand': instrument.get('brand', 'N/A'),
-                    'instrument_type': instrument.get('instrument_type', 'N/A'),
-                    'instrument_condition': instrument.get('condition', 'N/A'),
-                    'instrument_images': instrument.get('images', ''),
-                    'instrument_uuid': instrument.get('uuid', ''),
-                    'instrument_due_date': instrument_due_date,
-                    'instrument_found': bool(instrument),
+                    'student_name': inst.get('student_name', ''),  # renewal form doesnt ask for the name
+                    'grad_year': m.get('grad_year') or grad_year or '',
+                    'instrument_brand': inst.get('brand', 'N/A'),
+                    'instrument_type': inst.get('instrument_type', 'N/A'),
+                    'instrument_condition': inst.get('condition', 'N/A'),
+                    'instrument_images': inst.get('images', ''),
+                    'instrument_uuid': inst.get('uuid', ''),
+                    'instrument_due_date': due,
+                    'instrument_found': bool(inst),
                     'email_match': email_match,
                     'id_match': id_match,
                     'is_senior': is_senior,
-                    'window_ok': window_ok,
-                    'window_reason': window_reason,
+                    'window_ok': in_window,
+                    'window_reason': why,
                 })
 
             if use_cache:
-                cache_key = f"renewal_requests_{include_processed}"
-                self._renewal_cache[cache_key] = (time.time(), requests)
+                ck = f"renewal_requests_{include_processed}"
+                self._renewal_cache[ck] = (time.time(), reqs)
             self.last_error_kind = None
             self.last_error_message = ''
-            return requests
+            return reqs
         except Exception as e:
-            kind = _classify_sheets_error(e)
-            self.last_error_kind = kind
+            k = _classify_sheets_error(e)
+            self.last_error_kind = k
             self.last_error_message = str(e)
-            if kind == 'auth':
+            if k == 'auth':
                 self._gspread_client = None
-            logger.error(f"Error fetching renewal requests ({kind}): {e}", exc_info=True)
+            logger.error(f"Error fetching renewal requests ({k}): {e}", exc_info=True)
             return []
 
     def get_single_renewal_request(self, row_number):
-        """Fetch a single renewal request by row number."""
-        config = self.config
-        if not config.get('GOOGLE_SHEETS_ENABLED', False):
+        cfg = self.config
+        if not cfg.get('GOOGLE_SHEETS_ENABLED', False):
             return None
 
+
         try:
-            client = self._get_gspread_client()
+            gc = self._get_gspread_client()
+
 
             def _open_renewal():
-                sheet = client.open_by_key(config.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
-                return sheet.worksheet(config.get('GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME', 'Form Responses 2'))
+                sh = gc.open_by_key(cfg.get('GOOGLE_FORMS_CHECKOUT_SPREADSHEET_ID', self.forms_spreadsheet_id))
+                return sh.worksheet(cfg.get('GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME', 'Form Responses 2'))
 
-            ws = _sheets_retry(_open_renewal)
-            header = _sheets_retry(lambda: ws.row_values(1))
-            row_values = _sheets_retry(lambda: ws.row_values(row_number))
 
-            if not row_values:
+            wks = _sheets_retry(_open_renewal)
+            hdr = _sheets_retry(lambda: wks.row_values(1))
+            rvals = _sheets_retry(lambda: wks.row_values(row_number))
+
+            if not rvals:
                 return None
 
-            mapped = self._map_renewal_fields(header, row_values)
+            m = self._map_renewal_fields(hdr, rvals)
 
             from app.models.checkout import RenewalRequestTracker
             import os
 
-            renewal_csv = os.path.join(
+            ren_csv = os.path.join(
                 os.path.dirname(self.instruments_csv),
-                os.path.basename(config.get('RENEWAL_REQUESTS_CSV_FILENAME', 'data/renewal_requests.csv'))
+                os.path.basename(cfg.get('RENEWAL_REQUESTS_CSV_FILENAME', 'data/renewal_requests.csv'))
             )
-            tracker = RenewalRequestTracker(renewal_csv)
-            statuses = tracker.get_all_statuses()
+            trk = RenewalRequestTracker(ren_csv)
+            sts = trk.get_all_statuses()
 
-            mapped['status'] = statuses.get(row_number, {}).get('status', 'pending')
-            mapped['row_number'] = row_number
-            mapped['type'] = 'renewal'
+            m['status'] = sts.get(row_number, {}).get('status', 'pending')
+            m['row_number'] = row_number
+            m['type'] = 'renewal'  #template needs this
             self.last_error_kind = None
             self.last_error_message = ''
-            return mapped
+            return m
         except Exception as e:
-            kind = _classify_sheets_error(e)
-            self.last_error_kind = kind
+            k = _classify_sheets_error(e)
+            self.last_error_kind = k
             self.last_error_message = str(e)
-            if kind == 'auth':
+            if k == 'auth':
                 self._gspread_client = None
-            logger.error(f"Error fetching renewal row {row_number} ({kind}): {e}", exc_info=True)
+            logger.error(f"Error fetching renewal row {row_number} ({k}): {e}", exc_info=True)
             return None
 
     def _map_renewal_fields(self, header, row_values):
-        """Map raw Google Form renewal row to normalized field names."""
-        header_map = {header[i].strip().lower(): i for i in range(len(header))}
+        hmap = {header[i].strip().lower(): i for i in range(len(header))}
 
         def pick(*keys):
-            """Try multiple header variations."""
             for key in keys:
-                idx = header_map.get(key.lower())
-                if idx is not None and idx < len(row_values):
-                    return row_values[idx].strip()
+                j = hmap.get(key.lower())
+                if j is not None and j < len(row_values):
+                    return row_values[j].strip()
             return ''
 
-        # Extract condition images
-        condition_images = pick(
-            'upload a video or 3-5 photos of the instrument condition',
+        imgs = pick(
+            'upload a video or 3-5 photos of the instrument condition',  # exact question text from the form
             'photos',
             'upload',
             'video',
@@ -635,12 +561,12 @@ class GoogleSheetsService:
             'attachments',
         )
 
-        # Fallback: scan for Drive URLs
-        if not condition_images:
+
+        if not imgs:
             for i in range(len(row_values) - 1, -1, -1):
-                val = row_values[i].strip() if i < len(row_values) else ''
-                if 'drive.google.com' in val.lower():
-                    condition_images = val
+                v = row_values[i].strip() if i < len(row_values) else ''
+                if 'drive.google.com' in v.lower():
+                    imgs = v
                     break
 
         return {
@@ -648,6 +574,6 @@ class GoogleSheetsService:
             'uuid': pick('instrument uuid (barcode)', 'instrument uuid', 'barcode', 'uuid'),
             'student_email': pick('email address', 'email', 'student email'),
             'student_id': pick('student id number', 'student id', 'id'),
-            'checkout_term': pick('new checkout term', 'checkout term', 'term', 'checkout period'),
-            'condition_images': condition_images,
+            'checkout_term': pick('new checkout term', 'checkout term', 'term', 'checkout period'),  # renewal form calls it new checkout term
+            'condition_images': imgs,
         }

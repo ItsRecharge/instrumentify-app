@@ -1,18 +1,15 @@
-/* setup.js — Wizard step loader, AJAX submissions, and Apple-style transitions */
 (function () {
   'use strict';
 
-  const cfg = window.SETUP_CONFIG;
+  const cfg = window.SETUP_CONFIG; // set in shell.html
   let currentStep = cfg.currentStep;
-  let direction = 'forward';
+  let direction = 'forward'; //back = slide the other way
 
-  // ── CSRF ──────────────────────────────────────────────────────────────────
   function csrfToken() {
     const meta = document.querySelector('meta[name="csrf-token"]');
     return meta ? meta.content : '';
   }
 
-  // ── Progress ──────────────────────────────────────────────────────────────
   function updateProgress(step) {
     const fill = document.getElementById('progress-fill');
     const numEl = document.getElementById('step-num');
@@ -22,13 +19,12 @@
     if (nameEl) nameEl.textContent = cfg.stepNames[step] || '';
   }
 
-  // ── Step Loader ───────────────────────────────────────────────────────────
   function loadStep(n) {
-    const container = document.getElementById('step-content');
-    const existing = container.querySelector('.step-fragment');
+    const box = document.getElementById('step-content');
+    const oldFrag = box.querySelector('.step-fragment');
 
-    function doLoad() {
-      container.innerHTML = '<div class="step-loader"><div class="spinner"></div></div>';
+    function go() {
+      box.innerHTML = '<div class="step-loader"><div class="spinner"></div></div>'; // spinner while it loads
       fetch('/setup/step/' + n, {
         headers: {
           'X-CSRFToken': csrfToken(),
@@ -37,10 +33,9 @@
       })
         .then(function (r) { return r.text(); })
         .then(function (html) {
-          container.innerHTML = html;
-          // Apply enter direction class
-          var frag = container.querySelector('.step-fragment');
-          if (frag && direction === 'back') {
+          box.innerHTML = html;
+          var frag = box.querySelector('.step-fragment');
+          if (frag && direction === 'back') { //slide in from the left when going back
             frag.classList.add('enter-left');
           }
           currentStep = n;
@@ -48,33 +43,31 @@
           bindStepEvents();
         })
         .catch(function () {
-          container.innerHTML = '<p style="color:var(--danger);padding:24px 0">Failed to load step. Please refresh.</p>';
+          box.innerHTML = '<p style="color:var(--danger);padding:24px 0">Failed to load step. Please refresh.</p>';
         });
     }
 
-    if (existing) {
-      existing.classList.add(direction === 'forward' ? 'exit-left' : 'exit-right');
-      setTimeout(doLoad, 200);
+    if (oldFrag) {
+      oldFrag.classList.add(direction === 'forward' ? 'exit-left' : 'exit-right');
+      setTimeout(go, 200); // wait for the exit animation
     } else {
-      doLoad();
+      go();
     }
   }
 
-  // ── Form Serialiser ───────────────────────────────────────────────────────
   function formToJSON(form) {
     var data = {};
+
     new FormData(form).forEach(function (val, key) { data[key] = val; });
-    // Unchecked checkboxes don't appear in FormData — capture them explicitly
-    form.querySelectorAll('input[type="checkbox"]').forEach(function (cb) {
+    form.querySelectorAll('input[type="checkbox"]').forEach(function (cb) { // formdata skips unchecked boxes
       data[cb.name] = cb.checked;
     });
     return data;
   }
 
-  // ── Submit Step ───────────────────────────────────────────────────────────
   function submitStep(n, data) {
     var btn = document.querySelector('#step-form .btn-primary[type="submit"]');
-    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; } //no double submits
 
     fetch('/setup/step/' + n, {
       method: 'POST',
@@ -107,7 +100,6 @@
       });
   }
 
-  // ── Error Display ─────────────────────────────────────────────────────────
   function clearErrors() {
     document.querySelectorAll('.field-error').forEach(function (el) { el.textContent = ''; });
     document.querySelectorAll('.field-input').forEach(function (el) {
@@ -119,20 +111,20 @@
 
   function showErrors(errors) {
     clearErrors();
-    var hasFieldError = false;
+    var any_err = false;
     Object.keys(errors).forEach(function (key) {
       var msg = errors[key];
-      if (key === '_') { showGlobalError(msg); return; }
+      if (key === '_') { showGlobalError(msg); return; } // _ = not tied to a field
       var errEl = document.getElementById(key + '-error');
-      var inputEl = document.getElementById(key) || document.querySelector('[name="' + key + '"]');
-      if (errEl) { errEl.textContent = msg; hasFieldError = true; }
-      if (inputEl) { inputEl.classList.add('is-error'); inputEl.classList.remove('is-valid'); }
+      var inp = document.getElementById(key) || document.querySelector('[name="' + key + '"]');
+      if (errEl) { errEl.textContent = msg; any_err = true; }
+      if (inp) { inp.classList.add('is-error'); inp.classList.remove('is-valid'); }
     });
-    if (hasFieldError) {
+    if (any_err) {
       var card = document.querySelector('.setup-card');
       if (card) {
         card.classList.add('shake');
-        setTimeout(function () { card.classList.remove('shake'); }, 400);
+        setTimeout(function () { card.classList.remove('shake'); }, 400); // same length as the css shake
       }
       var first = document.querySelector('.field-input.is-error');
       if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -151,23 +143,22 @@
     banner.classList.add('visible');
   }
 
-  // ── Password Strength ─────────────────────────────────────────────────────
   function updatePasswordStrength(pw) {
     var bar = document.getElementById('pw-strength');
     if (!bar) return;
-    var score = 0;
-    if (pw.length >= 12) score++;
-    if (/[A-Z]/.test(pw)) score++;
-    if (/[a-z]/.test(pw)) score++;
-    if (/[0-9]/.test(pw)) score++;
-    if (/[^A-Za-z0-9]/.test(pw)) score++;
-    var colors = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#34C759'];
+    var pts = 0;
+
+    if (pw.length >= 12) pts++; // pw.length >= 8
+    if (/[A-Z]/.test(pw)) pts++;
+    if (/[a-z]/.test(pw)) pts++;
+    if (/[0-9]/.test(pw)) pts++;
+    if (/[^A-Za-z0-9]/.test(pw)) pts++;
+    var colors = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#34C759']; // red to green
     var widths = ['20%', '40%', '60%', '80%', '100%'];
-    bar.style.setProperty('--pw-strength', score > 0 ? widths[score - 1] : '0%');
-    bar.style.setProperty('--pw-color', score > 0 ? colors[score - 1] : 'transparent');
+    bar.style.setProperty('--pw-strength', pts > 0 ? widths[pts - 1] : '0%');
+    bar.style.setProperty('--pw-color', pts > 0 ? colors[pts - 1] : 'transparent');
   }
 
-  // ── Generate Secret Key ───────────────────────────────────────────────────
   function bindGenerateSecret() {
     var btn = document.getElementById('generate-secret-btn');
     if (!btn) return;
@@ -193,12 +184,11 @@
     });
   }
 
-  // ── Password Show/Hide ────────────────────────────────────────────────────
   function bindPasswordToggles() {
     document.querySelectorAll('.btn-toggle-pw').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        var targetId = btn.dataset.target;
-        var input = document.getElementById(targetId);
+        var tid = btn.dataset.target;
+        var input = document.getElementById(tid);
         if (!input) return;
         var hidden = input.type === 'password';
         input.type = hidden ? 'text' : 'password';
@@ -208,7 +198,6 @@
     });
   }
 
-  // ── Collapsibles ──────────────────────────────────────────────────────────
   function bindCollapsibles() {
     document.querySelectorAll('.collapsible-trigger').forEach(function (trigger) {
       trigger.addEventListener('click', function () {
@@ -220,7 +209,6 @@
     });
   }
 
-  // ── Finish (Step 5) ───────────────────────────────────────────────────────
   function bindFinish() {
     var btn = document.getElementById('finish-btn');
     if (!btn) return;
@@ -238,7 +226,7 @@
         .then(function (res) {
           if (res.ok) {
             showSuccess();
-            setTimeout(function () { window.location.href = res.redirect; }, 2200);
+            setTimeout(function () { window.location.href = res.redirect; }, 2200); // let the success animation play
           } else {
             btn.disabled = false;
             btn.innerHTML = '<i class="fas fa-rocket"></i> Confirm & Launch';
@@ -254,9 +242,10 @@
   }
 
   function showSuccess() {
-    var appNameEl = document.getElementById('review-app-name');
-    var appName = appNameEl ? appNameEl.textContent.trim() : 'Your App';
+    var nameNode = document.getElementById('review-app-name');
+    var appName = nameNode ? nameNode.textContent.trim() : 'Your App';
     var overlay = document.querySelector('.success-overlay');
+
     if (!overlay) return;
     overlay.innerHTML =
       '<div class="success-check"><i class="fas fa-check"></i></div>' +
@@ -265,18 +254,17 @@
     requestAnimationFrame(function () { overlay.classList.add('visible'); });
   }
 
-  // ── Credentials File Upload ───────────────────────────────────────────────
   function bindCredentialsUpload() {
     var btn = document.getElementById('creds-upload-btn');
-    var fileInput = document.getElementById('creds-file-input');
+    var fileInp = document.getElementById('creds-file-input');
     var status = document.getElementById('creds-upload-status');
     var hidden = document.getElementById('google_sheets_credentials_file');
-    if (!btn || !fileInput) return;
+    if (!btn || !fileInp) return;
 
-    btn.addEventListener('click', function () { fileInput.click(); });
+    btn.addEventListener('click', function () { fileInp.click(); });
 
-    fileInput.addEventListener('change', function () {
-      var file = fileInput.files[0];
+    fileInp.addEventListener('change', function () {
+      var file = fileInp.files[0];
       if (!file) return;
       status.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Uploading…';
       btn.disabled = true;
@@ -311,22 +299,20 @@
     });
   }
 
-  // ── Favicon File Upload ───────────────────────────────────────────────────
   function bindFaviconUpload() {
     var btn = document.getElementById('favicon-upload-btn');
-    var fileInput = document.getElementById('favicon-file-input');
+    var fileInp = document.getElementById('favicon-file-input');
     var status = document.getElementById('favicon-upload-status');
     var hidden = document.getElementById('favicon_path');
-    if (!btn || !fileInput) return;
+    if (!btn || !fileInp) return;
 
-    btn.addEventListener('click', function () { fileInput.click(); });
+    btn.addEventListener('click', function () { fileInp.click(); });
 
-    fileInput.addEventListener('change', function () {
-      var file = fileInput.files[0];
+    fileInp.addEventListener('change', function () {
+      var file = fileInp.files[0];
       if (!file) return;
 
-      // Client-side size guard (512 KB)
-      if (file.size > 512 * 1024) {
+      if (file.size > 512 * 1024) { //512 kb max
         status.innerHTML = '<i class="fas fa-times-circle" style="color:#FF3B30"></i> File too large (max 512 KB)';
         var errEl = document.getElementById('favicon_path-error');
         if (errEl) errEl.textContent = 'Favicon must be under 512 KB';
@@ -366,27 +352,24 @@
     });
   }
 
-  // ── Bind all step-level events ────────────────────────────────────────────
   function bindStepEvents() {
-    // Form submit
     var form = document.getElementById('step-form');
     if (form) {
       form.addEventListener('submit', function (e) {
         e.preventDefault();
+
         clearErrors();
         submitStep(currentStep, formToJSON(form));
       });
     }
 
-    // Back button
     var backBtn = document.querySelector('.btn-back');
     if (backBtn) {
       backBtn.addEventListener('click', function () {
-        if (currentStep > 1) { direction = 'back'; loadStep(currentStep - 1); }
+        if (currentStep > 1) { direction = 'back'; loadStep(currentStep - 1); } // cant go back from step 1
       });
     }
 
-    // Skip button — sends {_skipped: true} to the step handler
     var skipBtn = document.querySelector('.btn-skip');
     if (skipBtn) {
       skipBtn.addEventListener('click', function () {
@@ -397,7 +380,7 @@
             'X-CSRFToken': csrfToken(),
             'X-Requested-With': 'XMLHttpRequest'
           },
-          body: JSON.stringify({ _skipped: true })
+          body: JSON.stringify({ _skipped: true }) //step handler checks _skipped
         })
           .then(function (r) { return r.json(); })
           .then(function (res) {
@@ -406,10 +389,9 @@
       });
     }
 
-    // Inline blur validation — mark valid on blur if non-empty
     document.querySelectorAll('.field-input').forEach(function (input) {
       input.addEventListener('blur', function () {
-        if (input.value.trim()) {
+        if (input.value.trim()) { // just non empty, real checks are server side
           input.classList.add('is-valid');
           input.classList.remove('is-error');
           var errEl = document.getElementById(input.name + '-error');
@@ -418,10 +400,9 @@
       });
     });
 
-    // Password strength meter
-    var pwInput = document.getElementById('password');
-    if (pwInput) {
-      pwInput.addEventListener('input', function () { updatePasswordStrength(pwInput.value); });
+    var pwInp = document.getElementById('password');
+    if (pwInp) {
+      pwInp.addEventListener('input', function () { updatePasswordStrength(pwInp.value); });
     }
 
     bindGenerateSecret();
@@ -430,12 +411,12 @@
     bindFinish();
     bindCredentialsUpload();
     bindFaviconUpload();
+
   }
 
-  // ── Init ──────────────────────────────────────────────────────────────────
   document.addEventListener('DOMContentLoaded', function () {
     updateProgress(currentStep);
-    loadStep(currentStep);
+    loadStep(currentStep); // resume where they left off
   });
 
 })();

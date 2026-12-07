@@ -1,5 +1,3 @@
-"""User model and authentication operations."""
-
 import os
 import csv
 import bcrypt
@@ -9,147 +7,130 @@ from app.utils.file_ops import locked_file_path
 
 
 class UserModel:
-    """Handle user operations - authentication, registration, lookup."""
-    
     def __init__(self, csv_file, admin_email, admin_password_hash, config):
         self.csv_file = csv_file
         self.admin_email = admin_email
-        self.admin_password_hash = (admin_password_hash or '').strip()
+        self.admin_password_hash = (admin_password_hash or '').strip()  # env var can come in w a trailing newline
         self.config = config
         self._cache = SimpleCache()
         self._ensure_file_exists()
-    
+
     def _ensure_file_exists(self):
-        """Create CSV file with headers if it doesn't exist."""
         with locked_file_path(self.csv_file):
             if not os.path.exists(self.csv_file):
                 with open(self.csv_file, 'w', newline='', encoding='utf-8') as f:
-                    writer = csv.DictWriter(f, fieldnames=['first_name', 'last_name', 'email', 'password'])
-                    writer.writeheader()
+                    w = csv.DictWriter(f, fieldnames=['first_name', 'last_name', 'email', 'password'])
+                    w.writeheader()
+
 
     def _admin_password_matches(self, email, password):
-        """Validate admin credentials using a bcrypt hash."""
-        admin_email = normalize_email(
+        adm = normalize_email(
             self.admin_email,
             self.config.get('SECURITY_NORMALIZE_EMAILS', True)
         )
-        if email != admin_email:
+        if email != adm:
             return False
 
-        # Enforce hashed admin credentials.
-        if not self.admin_password_hash.startswith('$2'):
+        if not self.admin_password_hash.startswith('$2'):  # not a bcrypt hash, dont even try
             return False
 
         try:
             return bcrypt.checkpw(password.encode('utf-8'), self.admin_password_hash.encode('utf-8'))
         except Exception:
             return False
-    
+
     def exists(self, email):
-        """Check if user exists by email (cached)."""
         email = normalize_email(email, self.config.get('SECURITY_NORMALIZE_EMAILS', True))
-        
-        # Check cache first
-        cache_key = f'user_exists:{email}'
-        cached = self._cache.get(cache_key)
-        if cached is not None:
-            return cached
-        
-        result = False
+
+        ck = f'user_exists:{email}'
+        hit = self._cache.get(ck)
+        if hit is not None:
+            return hit
+
+        found = False
         try:
             with locked_file_path(self.csv_file):
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
+                    rdr = csv.DictReader(f)
+                    for row in rdr:
                         if not row:
                             continue
-                        row_email = normalize_email(
+                        remail = normalize_email(
                             row.get('email', ''),
                             self.config.get('SECURITY_NORMALIZE_EMAILS', True)
                         )
-                        if row_email == email:
-                            result = True
+                        if remail == email:
+                            found = True
                             break
         except FileNotFoundError:
             pass
-        
-        # Cache result for 5 minutes
-        self._cache.set(cache_key, result, ttl=300)
-        return result
-    
+
+        self._cache.set(ck, found, ttl=300)  # self._cache.set(ck, found)
+        return found
+
     def exists_by_name(self, full_name):
-        """Check if user exists by full name."""
         full_name = full_name.strip()
-        
+
         try:
             with locked_file_path(self.csv_file):
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
+                    rdr = csv.DictReader(f)
+                    for row in rdr:
                         if not row:
                             continue
-                        user_full_name = f"{row.get('first_name', '')} {row.get('last_name', '')}".strip()
-                        if user_full_name == full_name:
+                        nm = f"{row.get('first_name', '')} {row.get('last_name', '')}".strip()  # exact match, no lowercasing
+                        if nm == full_name:
                             return True
         except FileNotFoundError:
             pass
-        
+
         return False
-    
+
     def register(self, first_name, last_name, email, password):
-        """Register a new user."""
-        # Normalize and escape
         email = normalize_email(email, self.config.get('SECURITY_NORMALIZE_EMAILS', True))
         first_name = escape_csv_value(first_name.strip(), self.config.get('SECURITY_CSV_ESCAPING', True))
         last_name = escape_csv_value(last_name.strip(), self.config.get('SECURITY_CSV_ESCAPING', True))
         email = escape_csv_value(email, self.config.get('SECURITY_CSV_ESCAPING', True))
-        
-        # Hash password
-        hashed_password = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())
-        
-        # Append to CSV
+
+        hashed = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())  # gensalt default is 12 rounds
+
+
+
         with locked_file_path(self.csv_file):
             with open(self.csv_file, 'a', newline='', encoding='utf-8') as f:
-                writer = csv.DictWriter(f, fieldnames=['first_name', 'last_name', 'email', 'password'])
+                w = csv.DictWriter(f, fieldnames=['first_name', 'last_name', 'email', 'password'])
                 if f.tell() == 0:
-                    writer.writeheader()
-                writer.writerow({
+                    w.writeheader()
+                w.writerow({
                     'first_name': first_name,
                     'last_name': last_name,
                     'email': email,
-                    'password': hashed_password.decode('utf-8')
+                    'password': hashed.decode('utf-8')
                 })
-        
-        # Invalidate cache after adding user
+
+
         self._cache.clear()
-    
+
     def authenticate(self, email, password):
-        """
-        Authenticate user credentials.
-        
-        Returns:
-            Full name if authenticated, None otherwise
-        """
         email = normalize_email(email, self.config.get('SECURITY_NORMALIZE_EMAILS', True))
 
         if self._admin_password_matches(email, password):
-            return "Admin User"
-        
-        # Check regular users
+            return "Admin User"  # admin lives in config not the csv
+
         try:
             with locked_file_path(self.csv_file):
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
+                    rdr = csv.DictReader(f)
+                    for row in rdr:
                         if not row:
                             continue
-                        
-                        row_email = normalize_email(
+
+                        remail = normalize_email(
                             row.get('email', ''),
                             self.config.get('SECURITY_NORMALIZE_EMAILS', True)
                         )
-                        
-                        if row_email == email:
+
+                        if remail == email:
                             try:
                                 if bcrypt.checkpw(password.encode('utf-8'), row['password'].encode('utf-8')):
                                     return f"{row['first_name']} {row['last_name']}"
@@ -157,36 +138,29 @@ class UserModel:
                                 continue
         except FileNotFoundError:
             pass
-        
+
         return None
-    
+
     def verify_password(self, email, password):
-        """
-        Verify if a password is correct for a given email.
-        
-        Returns:
-            True if password is correct, False otherwise
-        """
         email = normalize_email(email, self.config.get('SECURITY_NORMALIZE_EMAILS', True))
 
         if self._admin_password_matches(email, password):
             return True
-        
-        # Check regular users
+
         try:
             with locked_file_path(self.csv_file):
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
+                    rdr = csv.DictReader(f)
+                    for row in rdr:
                         if not row:
                             continue
-                        
-                        row_email = normalize_email(
+
+                        remail = normalize_email(
                             row.get('email', ''),
                             self.config.get('SECURITY_NORMALIZE_EMAILS', True)
                         )
-                        
-                        if row_email == email:
+
+                        if remail == email:
                             try:
                                 if bcrypt.checkpw(password.encode('utf-8'), row['password'].encode('utf-8')):
                                     return True
@@ -194,128 +168,121 @@ class UserModel:
                                 return False
         except FileNotFoundError:
             pass
-        
+
         return False
-    
+
+
     def _read_fieldnames(self):
-        """Return the CSV fieldnames, falling back to the base set."""
         try:
             with open(self.csv_file, 'r', encoding='utf-8') as f:
-                reader = csv.DictReader(f)
-                if reader.fieldnames:
-                    return list(reader.fieldnames)
-        except (FileNotFoundError, Exception):
+                rdr = csv.DictReader(f)
+                if rdr.fieldnames:
+                    return list(rdr.fieldnames)
+        except (FileNotFoundError, Exception):  # idk why both, exception covers it
             pass
         return ['first_name', 'last_name', 'email', 'password']
 
     def update_password(self, email, new_password):
-        """Replace the bcrypt hash for a user identified by email.
-
-        Returns True if the row was found and updated, False otherwise. Admin
-        credentials live in config and are intentionally not updatable here.
-        """
         from app.utils.file_ops import atomic_write_csv
 
         target = normalize_email(email, self.config.get('SECURITY_NORMALIZE_EMAILS', True))
-        new_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+        h = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
 
-        updated = False
+        changed = False
         with locked_file_path(self.csv_file):
-            fieldnames = self._read_fieldnames()
+            cols = self._read_fieldnames()
             rows = []
             try:
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
+                    rdr = csv.DictReader(f)
+                    for row in rdr:
                         if not row:
                             continue
-                        row_email = normalize_email(
+                        remail = normalize_email(
                             row.get('email', ''),
                             self.config.get('SECURITY_NORMALIZE_EMAILS', True)
                         )
-                        if row_email == target:
-                            row['password'] = new_hash
-                            updated = True
+                        if remail == target:
+                            row['password'] = h  #keeps any extra columns as is
+                            changed = True
                         rows.append(row)
             except FileNotFoundError:
                 return False
 
-            if not updated:
+            if not changed:
                 return False
 
-            atomic_write_csv(self.csv_file, fieldnames, rows)
+            atomic_write_csv(self.csv_file, cols, rows)
 
         self._cache.clear()
         return True
 
     def get_all_users(self):
-        """Return all regular users as a list of dicts (password excluded)."""
-        users = []
+        out = []
         try:
             with locked_file_path(self.csv_file):
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
+                    rdr = csv.DictReader(f)
+                    for row in rdr:
                         if not row:
                             continue
-                        users.append({
+                        out.append({
                             'first_name': row.get('first_name', ''),
                             'last_name': row.get('last_name', ''),
                             'email': row.get('email', ''),
-                            'role': row.get('role', 'user'),
+                            'role': row.get('role', 'user'),  # older csvs dont have role
                             'email_notifications': row.get('email_notifications', 'No'),
                         })
         except FileNotFoundError:
             pass
-        return users
+        return out
+
 
     def delete_user(self, email):
-        """Remove a user by email. Returns True if found and deleted."""
         from app.utils.file_ops import atomic_write_csv
         target = normalize_email(email, self.config.get('SECURITY_NORMALIZE_EMAILS', True))
-        deleted = False
+        gone = False
         with locked_file_path(self.csv_file):
-            fieldnames = self._read_fieldnames()
+            cols = self._read_fieldnames()
             rows = []
             try:
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
+                    rdr = csv.DictReader(f)
+                    for row in rdr:
                         if not row:
                             continue
-                        row_email = normalize_email(
+                        remail = normalize_email(
                             row.get('email', ''),
                             self.config.get('SECURITY_NORMALIZE_EMAILS', True)
                         )
-                        if row_email == target:
-                            deleted = True
+                        if remail == target:
+                            gone = True  # skip it = deleted
                             continue
                         rows.append(row)
             except FileNotFoundError:
                 return False
-            if not deleted:
+            if not gone:
                 return False
-            atomic_write_csv(self.csv_file, fieldnames, rows)
+            atomic_write_csv(self.csv_file, cols, rows)
         self._cache.clear()
         return True
 
     def get_all_emails(self):
-        """Get all user emails (for admin notifications), normalized and deduplicated."""
-        normalize = self.config.get('SECURITY_NORMALIZE_EMAILS', True)
-        admin_email = normalize_email(self.admin_email, normalize)
-        emails = [admin_email]
-        seen = {admin_email.lower()}  # Track lowercase versions for deduplication
-        
+        norm = self.config.get('SECURITY_NORMALIZE_EMAILS', True)
+        adm = normalize_email(self.admin_email, norm)
+        lst = [adm]  # admin always first
+        seen = {adm.lower()}
+
         try:
             with locked_file_path(self.csv_file):
                 with open(self.csv_file, 'r', encoding='utf-8') as f:
-                    reader = csv.DictReader(f)
-                    for row in reader:
-                        email = normalize_email(row.get('email', '').strip(), normalize)
+                    rdr = csv.DictReader(f)
+                    for row in rdr:
+                        email = normalize_email(row.get('email', '').strip(), norm)
                         if email and email.lower() not in seen:
-                            emails.append(email)
+                            lst.append(email)
                             seen.add(email.lower())
         except FileNotFoundError:
             pass
-        
-        return emails
+
+        return lst

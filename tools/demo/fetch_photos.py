@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-"""Download the CC0 / public-domain instrument photos used by the demo seed.
-
-Sources are Wikimedia Commons files whose license is CC0 or public domain.
-The chosen files, their licenses and authors are written to photos/ATTRIBUTION.md.
-Run once; the resized JPEGs are committed so builds never need the network.
-"""
 from __future__ import annotations
 
 import io
@@ -18,16 +11,17 @@ from PIL import Image, ImageOps
 
 try:
     import certifi
-    ssl._create_default_https_context = lambda: ssl.create_default_context(cafile=certifi.where())
+    ssl._create_default_https_context = lambda: ssl.create_default_context(cafile=certifi.where())  # mac python has no certs by default
 except ImportError:
     pass
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "photos"
 API = "https://commons.wikimedia.org/w/api.php"
-UA = "instrumentify-demo-seed/1.0 (https://instrumentify.org)"
+UA = "instrumentify-demo-seed/1.0 (https://instrumentify.org)"  # wikimedia blocks requests with no ua
 
-# slug -> Commons file title
+
+
 FILES = {
     "trumpet": "File:Natural Trumpet MET DP341873.jpg",
     "trombone": "File:Trombone - DPLA - f8c586b36462d28a62ee04eda44a641d.jpg",
@@ -62,33 +56,34 @@ def fetch(url: str) -> bytes:
 
 def main() -> int:
     OUT.mkdir(exist_ok=True)
-    rows = []
+    got = []
     for slug, title in FILES.items():
-        data = api({"action": "query", "titles": title, "prop": "imageinfo",
-                    "iiprop": "url|extmetadata", "iiurlwidth": 1400})
-        page = next(iter(data["query"]["pages"].values()))
-        if "imageinfo" not in page:
+        d = api({"action": "query", "titles": title, "prop": "imageinfo",
+                    "iiprop": "url|extmetadata", "iiurlwidth": 1400})  #thumburl comes back 1400 wide
+        pg = next(iter(d["query"]["pages"].values()))
+        if "imageinfo" not in pg:
             print("missing:", title)
             continue
-        info = page["imageinfo"][0]
-        meta = info.get("extmetadata", {})
-        license_name = meta.get("LicenseShortName", {}).get("value", "?")
-        artist = meta.get("Artist", {}).get("value", "unknown")
+        ii = pg["imageinfo"][0]
+        md = ii.get("extmetadata", {})
+        lic_name = md.get("LicenseShortName", {}).get("value", "?")
+        artist = md.get("Artist", {}).get("value", "unknown")
         import re
-        artist = re.sub(r"<[^>]+>", "", artist).strip()[:80] or "unknown"
-        raw = fetch(info.get("thumburl") or info["url"])
-        img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+        artist = re.sub(r"<[^>]+>", "", artist).strip()[:80] or "unknown"  # artist comes back as html
+        blob = fetch(ii.get("thumburl") or ii["url"])
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(blob))).convert("RGB")  # fix sideways phone pics
         img.thumbnail((1400, 1400))
-        target = OUT / f"{slug}.jpg"
-        img.save(target, "JPEG", quality=82, optimize=True, progressive=True)
-        rows.append((slug, title, license_name, artist, info["descriptionurl"]))
-        print(f"{slug:12s} {img.size[0]}x{img.size[1]} {target.stat().st_size // 1024} KB  {license_name}")
-    lines = ["# Demo photo attribution", "",
+        dst = OUT / f"{slug}.jpg"
+        img.save(dst, "JPEG", quality=82, optimize=True, progressive=True)
+        got.append((slug, title, lic_name, artist, ii["descriptionurl"]))
+        print(f"{slug:12s} {img.size[0]}x{img.size[1]} {dst.stat().st_size // 1024} KB  {lic_name}")
+    md_lines = ["# Demo photo attribution", "",
              "Photos used as sample instrument pictures in the browser demo. All are CC0 or public domain, from Wikimedia Commons.", "",
              "| file | source | license | author |", "|---|---|---|---|"]
-    for slug, title, lic, artist, url in rows:
-        lines.append(f"| `{slug}.jpg` | [{title}]({url}) | {lic} | {artist} |")
-    (OUT / "ATTRIBUTION.md").write_text("\n".join(lines) + "\n")
+
+    for slug, title, lic, artist, url in got:
+        md_lines.append(f"| `{slug}.jpg` | [{title}]({url}) | {lic} | {artist} |")
+    (OUT / "ATTRIBUTION.md").write_text("\n".join(md_lines) + "\n")
     return 0
 
 

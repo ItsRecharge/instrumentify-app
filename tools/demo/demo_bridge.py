@@ -1,14 +1,3 @@
-"""In-browser bridge between the service worker and the Flask app.
-
-This file is copied into the demo bundle and executed inside Pyodide after the
-bundle is unpacked at /app. It stubs the pieces that need a network or threads,
-imports the real app, and exposes ``handle_request`` which turns a browser
-request into a WSGI call and back. A cookie jar lives here because a service
-worker cannot set cookies on responses it fabricates.
-
-Globals injected by worker.js before this runs: DEMO_MOUNT (e.g. "/demo/app"),
-DEMO_ORIGIN (e.g. "https://instrumentify.org").
-"""
 from __future__ import annotations
 
 import importlib.util
@@ -21,18 +10,15 @@ import types
 from http.cookies import SimpleCookie
 from urllib.parse import urlencode, urlsplit
 
-MOUNT = globals().get("DEMO_MOUNT", "/demo/app")
+MOUNT = globals().get("DEMO_MOUNT", "/demo/app")  # worker.js sets these before running this
 ORIGIN = globals().get("DEMO_ORIGIN", "http://localhost")
 
 
-# --------------------------------------------------------------------------
-# Stubs: Google APIs, HTTP clients and threads are not available in the browser.
-# --------------------------------------------------------------------------
 def _stub(name: str, **attrs) -> types.ModuleType:
-    module = types.ModuleType(name)
-    module.__dict__.update(attrs)
-    sys.modules[name] = module
-    return module
+    mod = types.ModuleType(name)
+    mod.__dict__.update(attrs)
+    sys.modules[name] = mod
+    return mod
 
 
 def _unavailable(*_args, **_kwargs):
@@ -64,21 +50,20 @@ _stub("httplib2", Http=_unavailable)
 _stub("gspread", authorize=_unavailable,
       exceptions=types.SimpleNamespace(APIError=Exception, SpreadsheetNotFound=Exception,
                                        WorksheetNotFound=Exception, GSpreadException=Exception))
-_stub("pillow_heif", register_heif_opener=lambda *a, **k: None)
+_stub("pillow_heif", register_heif_opener=lambda *a, **k: None)  # no heic in the browser, thats fine
 
 
 class _SyncThread(threading.Thread):
-    """Pyodide has no threads; run the target inline and swallow failures."""
-
     def start(self):  # noqa: D401
         try:
-            self.run()
+            self.run()  # no threads in pyodide, just run it inline
         except Exception as exc:  # pragma: no cover - demo only
             print(f"[demo] background task skipped: {exc}")
 
 
+
 class _NoopTimer:
-    daemon = False
+    daemon = False  #timers just never fire here
 
     def __init__(self, interval, function, args=None, kwargs=None):
         self.function = function
@@ -89,6 +74,7 @@ class _NoopTimer:
     def cancel(self):
         return None
 
+
     def is_alive(self):
         return False
 
@@ -96,15 +82,14 @@ class _NoopTimer:
 threading.Thread = _SyncThread  # type: ignore[misc]
 threading.Timer = _NoopTimer  # type: ignore[misc]
 
-# --------------------------------------------------------------------------
-# Import the real app (app.py, not the app/ package; same trick as wsgi.py).
-# --------------------------------------------------------------------------
-os.chdir("/app")
+os.chdir("/app")  # zip gets unpacked here
 sys.path.insert(0, "/app")
-_spec = importlib.util.spec_from_file_location("app_entry", "/app/app.py")
+_spec = importlib.util.spec_from_file_location("app_entry", "/app/app.py")  # by path bc the app/ package has the same name
 _module = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_module)
 flask_app = _module.app
+
+
 
 _demo_cfg = {}
 if os.path.exists("/app/demo_accounts.json"):
@@ -113,13 +98,9 @@ if os.path.exists("/app/demo_accounts.json"):
     with open("/app/demo_accounts.json") as fh:
         _demo_cfg = json.load(fh)
 
-# --------------------------------------------------------------------------
-# Google Sheets stand-in: serves the seeded Google Form requests from memory.
-# Approval/denial status is still tracked by the app in data/checkout_requests.csv.
-# --------------------------------------------------------------------------
 class DemoSheets:
     def __init__(self, rows):
-        self._rows = {int(r["row_number"]): r for r in rows}
+        self._rows = {int(r["row_number"]): r for r in rows}  # fake google form rows
         self.last_error_kind = None
         self.last_error_message = ""
 
@@ -129,32 +110,32 @@ class DemoSheets:
         return CheckoutRequestTracker("/app/data/checkout_requests.csv").get_all_statuses()
 
     def get_checkout_requests(self, instrument_model, include_processed=False, use_cache=True, cache_ttl=300):
-        statuses = self._statuses()
-        out = []
-        for row_number, mapped in sorted(self._rows.items()):
-            status = statuses.get(row_number, {}).get("status", "pending")
-            if not include_processed and status != "pending":
+        sts = self._statuses()
+        res = []
+        for rn, m in sorted(self._rows.items()):
+            st = sts.get(rn, {}).get("status", "pending")
+            if not include_processed and st != "pending":
                 continue
-            instrument = instrument_model.get_by_uuid(mapped.get("uuid", "")) or {}
-            out.append({
-                "row_number": row_number, "status": status, **mapped,
-                "instrument_brand": instrument.get("brand", "N/A"),
-                "instrument_type": instrument.get("instrument_type", "N/A"),
-                "instrument_condition": instrument.get("condition", "N/A"),
-                "instrument_images": instrument.get("images", ""),
-                "instrument_uuid": instrument.get("uuid", ""),
-                "instrument_found": bool(instrument),
+            inst = instrument_model.get_by_uuid(m.get("uuid", "")) or {}
+            res.append({
+                "row_number": rn, "status": st, **m,
+                "instrument_brand": inst.get("brand", "N/A"),
+                "instrument_type": inst.get("instrument_type", "N/A"),
+                "instrument_condition": inst.get("condition", "N/A"),
+                "instrument_images": inst.get("images", ""),
+                "instrument_uuid": inst.get("uuid", ""),
+                "instrument_found": bool(inst),
             })
-        return out
+        return res
 
     def get_single_request(self, row_number):
-        mapped = self._rows.get(int(row_number))
-        if not mapped:
+        m = self._rows.get(int(row_number))
+        if not m:
             return None
-        record = dict(mapped)
-        record["status"] = self._statuses().get(int(row_number), {}).get("status", "pending")
-        record["row_number"] = int(row_number)
-        return record
+        rec = dict(m)
+        rec["status"] = self._statuses().get(int(row_number), {}).get("status", "pending")
+        rec["row_number"] = int(row_number)
+        return rec
 
     def get_renewal_requests(self, *args, **kwargs):
         return []
@@ -187,93 +168,93 @@ if os.path.exists("/app/demo_requests.json"):
         flask_app.google_sheets = DemoSheets(_json.load(fh))
 
 
-# --------------------------------------------------------------------------
-# Cookie jar
-# --------------------------------------------------------------------------
-_jar: dict[str, str] = {}
+_jar: dict[str, str] = {}  #no real browser cookies in the worker
 
 
 def _absorb_cookies(headers):
-    for key, value in headers:
-        if key.lower() != "set-cookie":
+    for k, v in headers:
+        if k.lower() != "set-cookie":
             continue
-        cookie = SimpleCookie()
+        ck = SimpleCookie()
         try:
-            cookie.load(value)
+            ck.load(v)
         except Exception:
             continue
-        for name, morsel in cookie.items():
-            max_age = morsel["max-age"]
-            expires = morsel["expires"]
-            if (max_age and max_age.strip() in ("0", "-1")) or (expires and "1970" in expires):
-                _jar.pop(name, None)
+        for nm, ml in ck.items():
+            mage = ml["max-age"]
+            exp = ml["expires"]
+            if (mage and mage.strip() in ("0", "-1")) or (exp and "1970" in exp):  # how flask deletes a cookie
+                _jar.pop(nm, None)
             else:
-                _jar[name] = morsel.value
+                _jar[nm] = ml.value
 
 
 def _cookie_header() -> str:
     return "; ".join(f"{k}={v}" for k, v in _jar.items())
 
 
-# --------------------------------------------------------------------------
-# WSGI call
-# --------------------------------------------------------------------------
+
 def _wsgi(method: str, url: str, headers: dict, body: bytes | None):
-    parts = urlsplit(url)
-    path = parts.path
-    if path == MOUNT or path.startswith(MOUNT + "/"):
-        path_info = path[len(MOUNT):] or "/"
+    u = urlsplit(url)
+
+    p = u.path
+    if p == MOUNT or p.startswith(MOUNT + "/"):
+        pinfo = p[len(MOUNT):] or "/"  # strip the mount off the front
     else:
-        path_info = path
+        pinfo = p
     body = body or b""
-    environ = {
+    env = {
         "REQUEST_METHOD": method,
         "SCRIPT_NAME": MOUNT,
-        "PATH_INFO": path_info,
-        "QUERY_STRING": parts.query,
-        "SERVER_NAME": parts.hostname or "localhost",
-        "SERVER_PORT": str(parts.port or (443 if parts.scheme == "https" else 80)),
+        "PATH_INFO": pinfo,
+        "QUERY_STRING": u.query,
+        "SERVER_NAME": u.hostname or "localhost",
+        "SERVER_PORT": str(u.port or (443 if u.scheme == "https" else 80)),
         "SERVER_PROTOCOL": "HTTP/1.1",
         "REMOTE_ADDR": "127.0.0.1",
         "CONTENT_LENGTH": str(len(body)),
         "wsgi.version": (1, 0),
-        "wsgi.url_scheme": parts.scheme or "http",
+        "wsgi.url_scheme": u.scheme or "http",
         "wsgi.input": io.BytesIO(body),
         "wsgi.errors": sys.stderr,
         "wsgi.multithread": False,
         "wsgi.multiprocess": False,
         "wsgi.run_once": False,
     }
-    for key, value in headers.items():
-        upper = key.upper().replace("-", "_")
-        if upper == "CONTENT_TYPE":
-            environ["CONTENT_TYPE"] = value
-        elif upper == "CONTENT_LENGTH":
+    for k, v in headers.items():
+        up = k.upper().replace("-", "_")
+        if up == "CONTENT_TYPE":
+            env["CONTENT_TYPE"] = v
+        elif up == "CONTENT_LENGTH":
             continue
-        elif upper == "COOKIE":
-            continue  # replaced by the jar below
+        elif up == "COOKIE":  # use the jar instead
+            continue
         else:
-            environ["HTTP_" + upper] = value
-    environ["HTTP_HOST"] = parts.netloc
-    cookie = _cookie_header()
-    if cookie:
-        environ["HTTP_COOKIE"] = cookie
+            env["HTTP_" + up] = v
+    env["HTTP_HOST"] = u.netloc
 
-    captured = {}
+    ck = _cookie_header()
+    if ck:
+        env["HTTP_COOKIE"] = ck
+
+    got = {}
+
 
     def start_response(status, response_headers, exc_info=None):
-        captured["status"] = int(status.split(" ", 1)[0])
-        captured["headers"] = [(k, v) for k, v in response_headers]
+        got["status"] = int(status.split(" ", 1)[0])
+        got["headers"] = [(k, v) for k, v in response_headers]
 
-    chunks = flask_app(environ, start_response)
+
+    it = flask_app(env, start_response)  # plain wsgi call, no server
     try:
-        data = b"".join(chunks)
+        out = b"".join(it)
     finally:
-        close = getattr(chunks, "close", None)
-        if close:
-            close()
-    _absorb_cookies(captured["headers"])
-    return captured["status"], captured["headers"], data
+        closer = getattr(it, "close", None)  # wsgi says call close if its there
+        if closer:
+            closer()
+    _absorb_cookies(got["headers"])
+    return got["status"], got["headers"], out
+
 
 
 def _redirect(location: str):
@@ -281,31 +262,30 @@ def _redirect(location: str):
 
 
 def _demo_action(action: str, query: str):
-    """Helper routes under <mount>/__demo/ used by the demo chrome."""
     if action.startswith("login-as/"):
         role = action.split("/", 1)[1]
-        account = (_demo_cfg.get("accounts") or {}).get(role)
-        if not account:
+        acct = (_demo_cfg.get("accounts") or {}).get(role)
+        if not acct:
             return 404, [("Content-Type", "text/plain")], b"Unknown demo role"
         _jar.clear()
-        status, headers, body = _wsgi("GET", ORIGIN + MOUNT + "/login", {}, None)
-        match = re.search(rb'name="csrf_token"[^>]*value="([^"]+)"', body) or \
-            re.search(rb'value="([^"]+)"[^>]*name="csrf_token"', body)
-        form = {"email": account["email"], "password": account["password"]}
-        if match:
-            form["csrf_token"] = match.group(1).decode()
-        status, headers, body = _wsgi(
+        st, hdrs, html = _wsgi("GET", ORIGIN + MOUNT + "/login", {}, None)  # login page first for the csrf token
+        m = re.search(rb'name="csrf_token"[^>]*value="([^"]+)"', html) or \
+            re.search(rb'value="([^"]+)"[^>]*name="csrf_token"', html)
+        frm = {"email": acct["email"], "password": acct["password"]}
+        if m:
+            frm["csrf_token"] = m.group(1).decode()
+        st, hdrs, html = _wsgi(
             "POST", ORIGIN + MOUNT + "/login",
             {"Content-Type": "application/x-www-form-urlencoded", "Referer": ORIGIN + MOUNT + "/login"},
-            urlencode(form).encode(),
+            urlencode(frm).encode(),
         )
-        location = dict((k.lower(), v) for k, v in headers).get("location")
-        print(f"[demo] login-as {role}: status={status} location={location} csrf={'yes' if match else 'no'}")
-        if status != 302:
-            snippet = re.sub(rb"<[^>]+>", b" ", body)
-            print("[demo] login response excerpt:", re.sub(rb"\s+", b" ", snippet)[:600])
-        target = location or (MOUNT + account.get("home", "/"))
-        return _redirect(target)
+        loc = dict((k.lower(), v) for k, v in hdrs).get("location")
+        print(f"[demo] login-as {role}: status={st} location={loc} csrf={'yes' if m else 'no'}")
+        if st != 302:  # login didnt redirect so it failed
+            snip = re.sub(rb"<[^>]+>", b" ", html)
+            print("[demo] login response excerpt:", re.sub(rb"\s+", b" ", snip)[:600])
+        dest = loc or (MOUNT + acct.get("home", "/"))
+        return _redirect(dest)
     if action == "logout":
         _jar.clear()
         return _redirect(MOUNT + "/")
@@ -313,14 +293,13 @@ def _demo_action(action: str, query: str):
 
 
 def handle_request(method: str, url: str, headers, body=None):
-    """Entry point called from worker.js. Returns a dict with status/headers/body."""
     method = method.upper()
     hdrs = dict(headers.items()) if hasattr(headers, "items") else dict(headers or {})
-    raw = bytes(body) if body is not None else None
-    parts = urlsplit(url)
-    demo_prefix = MOUNT + "/__demo/"
-    if parts.path.startswith(demo_prefix):
-        status, resp_headers, data = _demo_action(parts.path[len(demo_prefix):], parts.query)
+    raw = bytes(body) if body is not None else None  # js uint8array to bytes
+    u = urlsplit(url)
+    pfx = MOUNT + "/__demo/"  #fake routes like login-as
+    if u.path.startswith(pfx):
+        st, rh, out = _demo_action(u.path[len(pfx):], u.query)
     else:
-        status, resp_headers, data = _wsgi(method, url, hdrs, raw)
-    return {"status": status, "headers": resp_headers, "body": data}
+        st, rh, out = _wsgi(method, url, hdrs, raw)
+    return {"status": st, "headers": rh, "body": out}

@@ -1,5 +1,3 @@
-"""Setup wizard blueprint — handles first-run onboarding at /setup/*."""
-
 import os
 import re
 import json
@@ -14,13 +12,13 @@ from werkzeug.utils import secure_filename
 setup_bp = Blueprint('setup', __name__, url_prefix='/setup')
 
 
-# ── helpers ───────────────────────────────────────────────────────────────────
 
 def _data_dir():
     return os.path.join(current_app.base_dir, 'data')
 
 def _initialized_path():
     return os.path.join(_data_dir(), '.initialized')
+
 
 def _progress_path():
     return os.path.join(_data_dir(), '.setup_progress')
@@ -29,11 +27,11 @@ def _is_initialized():
     return os.path.exists(_initialized_path())
 
 def _get_progress():
-    p = _progress_path()
-    if os.path.exists(p):
-        with open(p) as f:
+    pth = _progress_path()
+    if os.path.exists(pth):
+        with open(pth) as f:
             return json.load(f)
-    return {'current_step': 1, 'completed': []}
+    return {'current_step': 1, 'completed': []}  # fresh install
 
 def _save_progress(current_step, completed):
     os.makedirs(_data_dir(), exist_ok=True)
@@ -41,7 +39,6 @@ def _save_progress(current_step, completed):
         json.dump({'current_step': current_step, 'completed': completed}, f)
 
 def _require_setup_session():
-    """Return error response tuple if not in a valid setup session, else None."""
     if _is_initialized():
         return jsonify({'ok': False, 'error': 'Already initialized'}), 403
     if 'user' not in session:
@@ -49,7 +46,6 @@ def _require_setup_session():
     return None
 
 
-# ── routes ────────────────────────────────────────────────────────────────────
 
 @setup_bp.route('/')
 def index():
@@ -57,9 +53,9 @@ def index():
         return redirect(url_for('admin.dashboard'))
     if 'user' not in session:
         return redirect(url_for('auth.login'))
-    progress = _get_progress()
+    prog = _get_progress()
     return render_template('setup/shell.html',
-                           current_step=progress['current_step'],
+                           current_step=prog['current_step'],
                            total_steps=5,
                            config=current_app.config)
 
@@ -69,23 +65,21 @@ def load_step(n):
     err = _require_setup_session()
     if err:
         return err
-    if n < 1 or n > 5:
+    if n < 1 or n > 5:  # if n < 1 or n > 4:
         return jsonify({'error': 'Invalid step'}), 400
-    feature_settings = current_app.feature_settings.load() if hasattr(current_app, 'feature_settings') else {}
+    fs = current_app.feature_settings.load() if hasattr(current_app, 'feature_settings') else {}  # hasattr so it doesnt blow up if its missing
 
-    # Resolve actual file presence so the upload buttons don't show a green
-    # check just because a non-empty placeholder string is sitting in config.
-    creds_path = current_app.config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', '') or ''
-    creds_present = bool(creds_path) and os.path.exists(creds_path)
+    cpath = current_app.config.get('GOOGLE_SHEETS_CREDENTIALS_FILE', '') or ''
+    has_creds = bool(cpath) and os.path.exists(cpath)
 
-    favicon_rel = current_app.config.get('FAVICON_PATH', '') or ''
-    favicon_full = os.path.join(current_app.base_dir, 'static', favicon_rel) if favicon_rel else ''
-    favicon_present = bool(favicon_full) and os.path.exists(favicon_full)
+    fav_rel = current_app.config.get('FAVICON_PATH', '') or ''
+    fav_full = os.path.join(current_app.base_dir, 'static', fav_rel) if fav_rel else ''
+    has_fav = bool(fav_full) and os.path.exists(fav_full)
 
     return render_template(f'setup/step_{n}.html', config=current_app.config,
-                           feature_settings=feature_settings,
-                           creds_present=creds_present,
-                           favicon_present=favicon_present)
+                           feature_settings=fs,
+                           creds_present=has_creds,
+                           favicon_present=has_fav)
 
 
 @setup_bp.route('/step/<int:n>', methods=['POST'])
@@ -93,21 +87,22 @@ def submit_step(n):
     err = _require_setup_session()
     if err:
         return err
-    data = request.get_json() or {}
-    handlers = {1: _handle_step_1, 2: _handle_step_2,
+    payload = request.get_json() or {}
+    steps = {1: _handle_step_1, 2: _handle_step_2,
                 3: _handle_step_3, 4: _handle_step_4}
-    if n not in handlers:
+    if n not in steps:
         return jsonify({'ok': False, 'errors': {'_': 'Invalid step'}}), 400
-    errors = handlers[n](data)
-    if errors:
-        return jsonify({'ok': False, 'errors': errors})
-    progress = _get_progress()
-    completed = progress.get('completed', [])
-    if n not in completed:
-        completed.append(n)
-    next_step = min(n + 1, 5)
-    _save_progress(next_step, completed)
-    return jsonify({'ok': True, 'next': next_step})
+    errs = steps[n](payload)
+    if errs:
+        return jsonify({'ok': False, 'errors': errs})
+    prog = _get_progress()
+    done = prog.get('completed', [])
+    if n not in done:
+        done.append(n)
+    nxt = min(n + 1, 5)  # 5 = the finish page
+    _save_progress(nxt, done)
+    return jsonify({'ok': True, 'next': nxt})
+
 
 
 @setup_bp.route('/status')
@@ -122,19 +117,19 @@ def finish():
     err = _require_setup_session()
     if err:
         return err
-    progress = _get_progress()
-    completed = progress.get('completed', [])
-    missing = [s for s in [1, 2, 3] if s not in completed]
-    if missing:
-        return jsonify({'ok': False, 'error': f'Steps {missing} not completed'})
+    prog = _get_progress()
+    done = prog.get('completed', [])
+    todo = [s for s in [1, 2, 3] if s not in done]  # 4 is optional, it can be skipped
+    if todo:
+        return jsonify({'ok': False, 'error': f'Steps {todo} not completed'})
     os.makedirs(_data_dir(), exist_ok=True)
-    Path(_initialized_path()).touch()
+    Path(_initialized_path()).touch()  #this file is what marks setup as done
     try:
         os.remove(_progress_path())
     except OSError:
         pass
     flash('Setup complete! Sign in with your new admin credentials.', 'success')
-    session.clear()
+    session.clear()  # make them log in w the new admin creds
     return jsonify({'ok': True, 'redirect': url_for('auth.login')})
 
 
@@ -145,20 +140,20 @@ def upload_credentials():
         return err
     if 'file' not in request.files:
         return jsonify({'ok': False, 'error': 'No file provided'}), 400
-    f = request.files['file']
-    if not f.filename.lower().endswith('.json'):
+    upl = request.files['file']
+    if not upl.filename.lower().endswith('.json'):
         return jsonify({'ok': False, 'error': 'File must be a .json file'}), 400
     try:
-        content = f.read()
-        json.loads(content)
+        raw = upl.read()
+        json.loads(raw)  # just checking it parses
     except (ValueError, UnicodeDecodeError):
         return jsonify({'ok': False, 'error': 'Not valid JSON — check the file and try again'}), 400
-    sa_dir = os.path.join(current_app.base_dir, 'google_ServiceAccount')
-    os.makedirs(sa_dir, exist_ok=True)
-    filepath = os.path.join(sa_dir, 'service_account.json')
-    with open(filepath, 'wb') as out:
-        out.write(content)
-    return jsonify({'ok': True, 'path': filepath})
+    sadir = os.path.join(current_app.base_dir, 'google_ServiceAccount')
+    os.makedirs(sadir, exist_ok=True)
+    dest = os.path.join(sadir, 'service_account.json')  # always the same name, overwrites the old one
+    with open(dest, 'wb') as fh:
+        fh.write(raw)
+    return jsonify({'ok': True, 'path': dest})
 
 
 @setup_bp.route('/upload-favicon', methods=['POST'])
@@ -168,18 +163,19 @@ def upload_favicon():
         return err
     if 'file' not in request.files:
         return jsonify({'ok': False, 'error': 'No file provided'}), 400
-    f = request.files['file']
-    ext = os.path.splitext(f.filename.lower())[1]
+    upl = request.files['file']
+    ext = os.path.splitext(upl.filename.lower())[1]
     if ext not in ('.ico', '.png', '.svg', '.jpg', '.jpeg', '.gif'):
         return jsonify({'ok': False, 'error': 'Must be .ico, .png, .svg, .jpg, or .gif'}), 400
-    content = f.read()
-    if len(content) > 512 * 1024:
+    raw = upl.read()
+    if len(raw) > 512 * 1024:  # if len(raw) > 1024 * 1024:
         return jsonify({'ok': False, 'error': 'Favicon must be under 512 KB'}), 400
-    static_dir = os.path.join(current_app.base_dir, 'static')
-    filename = secure_filename(f.filename)
-    with open(os.path.join(static_dir, filename), 'wb') as out:
-        out.write(content)
-    return jsonify({'ok': True, 'filename': filename})
+    sdir = os.path.join(current_app.base_dir, 'static')
+    fname = secure_filename(upl.filename)  # strips ../ and stuff
+    with open(os.path.join(sdir, fname), 'wb') as fh:
+        fh.write(raw)
+    return jsonify({'ok': True, 'filename': fname})
+
 
 
 @setup_bp.route('/generate-secret', methods=['POST'])
@@ -189,10 +185,9 @@ def generate_secret():
     return jsonify({'key': secrets.token_hex(32)})
 
 
-# ── validation helpers ────────────────────────────────────────────────────────
 
 def _pw_strength_error(password):
-    if len(password) < 12:
+    if len(password) < 12:  # stricter than normal users bc its the admin
         return 'Must be at least 12 characters'
     if not re.search(r'[A-Z]', password):
         return 'Must contain an uppercase letter'
@@ -220,36 +215,35 @@ def _coerce_int(val, default):
         return default
 
 
-# ── step handlers ─────────────────────────────────────────────────────────────
 
 def _handle_step_1(data):
     from app.services.config_writer import write_config_core, ConfigWriteError
-    errors = {}
+    errs = {}
     app_name   = data.get('app_name', '').strip()
     secret_key = data.get('secret_key', '').strip()
     email      = data.get('admin_email', '').strip()
     password   = data.get('password', '')
-    confirm    = data.get('confirm_password', '')
+    pw2    = data.get('confirm_password', '')
 
     if not app_name:
-        errors['app_name'] = 'App name is required'
+        errs['app_name'] = 'App name is required'
     if len(secret_key) < 32:
-        errors['secret_key'] = 'Must be at least 32 characters — click Generate'
+        errs['secret_key'] = 'Must be at least 32 characters — click Generate'
     if not email:
-        errors['admin_email'] = 'Email is required'
-    elif email == 'admin@example.com':
-        errors['admin_email'] = 'Please change the default admin email'
+        errs['admin_email'] = 'Email is required'
+    elif email == 'admin@example.com':  #default from the example config
+        errs['admin_email'] = 'Please change the default admin email'
     elif not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', email):
-        errors['admin_email'] = 'Invalid email format'
+        errs['admin_email'] = 'Invalid email format'
 
-    pw_err = _pw_strength_error(password)
-    if pw_err:
-        errors['password'] = pw_err
-    elif password != confirm:
-        errors['confirm_password'] = 'Passwords do not match'
+    perr = _pw_strength_error(password)
+    if perr:
+        errs['password'] = perr
+    elif password != pw2:
+        errs['confirm_password'] = 'Passwords do not match'
 
-    if errors:
-        return errors
+    if errs:
+        return errs
 
     pw_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
     try:
@@ -260,18 +254,17 @@ def _handle_step_1(data):
     current_app.config['APP_NAME'] = app_name
     current_app.config['ADMIN_EMAIL'] = email
     current_app.config['ADMIN_PASSWORD_HASH'] = pw_hash
-    # Rebuild user_model so new credentials work immediately
     from app.models.user import UserModel
-    csv_file = os.path.join(current_app.base_dir,
+    users_csv = os.path.join(current_app.base_dir,
                             current_app.config.get('USERS_CSV_FILENAME', 'data/users.csv'))
-    current_app.user_model = UserModel(csv_file, email, pw_hash, current_app.config)
+    current_app.user_model = UserModel(users_csv, email, pw_hash, current_app.config)  # swap the model so the new admin works w/o a restart
     return {}
 
 
 def _handle_step_2(data):
     from app.services.config_writer import (write_config_server,
                                              write_config_security, ConfigWriteError)
-    errors = {}
+    errs = {}
 
     school_start      = data.get('school_year_start', '08-15').strip()
     school_end        = data.get('school_year_end', '06-15').strip()
@@ -280,22 +273,24 @@ def _handle_step_2(data):
     signup_exp        = _coerce_int(data.get('signup_code_expiration'), 60)
     reminders_on      = _coerce_bool(data.get('return_reminders_enabled'), True)
 
-    mm_dd = r'^\d{2}-\d{2}$'
-    if not re.match(mm_dd, school_start):
-        errors['school_year_start'] = 'Use MM-DD format, e.g. 08-15'
-    if not re.match(mm_dd, school_end):
-        errors['school_year_end'] = 'Use MM-DD format, e.g. 06-15'
-    if not 0 <= reminder_hour <= 23:
-        errors['reminder_send_hour'] = 'Must be 0–23'
 
-    stages_raw = data.get('reminder_stages', '7,2,0,-3,-7')
+    mmdd_re = r'^\d{2}-\d{2}$'
+    if not re.match(mmdd_re, school_start):
+        errs['school_year_start'] = 'Use MM-DD format, e.g. 08-15'
+    if not re.match(mmdd_re, school_end):
+        errs['school_year_end'] = 'Use MM-DD format, e.g. 06-15'
+    if not 0 <= reminder_hour <= 23:  # if reminder_hour > 23:
+        errs['reminder_send_hour'] = 'Must be 0–23'
+
+
+    stages_txt = data.get('reminder_stages', '7,2,0,-3,-7')
     try:
-        reminder_stages = [int(s.strip()) for s in str(stages_raw).split(',') if s.strip()]
+        reminder_stages = [int(s.strip()) for s in str(stages_txt).split(',') if s.strip()]
         if not reminder_stages:
-            errors['reminder_stages'] = 'Enter at least one stage'
+            errs['reminder_stages'] = 'Enter at least one stage'
     except ValueError:
-        errors['reminder_stages'] = 'Comma-separated integers only (e.g. 7,2,0,-3,-7)'
-        reminder_stages = [7, 2, 0, -3, -7]
+        errs['reminder_stages'] = 'Comma-separated integers only (e.g. 7,2,0,-3,-7)'
+        reminder_stages = [7, 2, 0, -3, -7]  # days before due, negative = overdue
 
     rate_on       = _coerce_bool(data.get('rate_limiting_enabled'), True)
     csrf_on       = _coerce_bool(data.get('csrf_enabled'), True)
@@ -306,15 +301,18 @@ def _handle_step_2(data):
     max_upload    = _coerce_int(data.get('max_upload_size_mb'), 50)
     cookie_secure = _coerce_bool(data.get('session_cookie_secure'), False)
 
-    if errors:
-        return errors
 
-    renewal_window_months = current_app.config.get('RENEWAL_WINDOW_MONTHS_BEFORE_END', 2)
+    if errs:
+        return errs
+
+
+    rwm = current_app.config.get('RENEWAL_WINDOW_MONTHS_BEFORE_END', 2)
+
 
     try:
         write_config_server(
             school_year_start=school_start, school_year_end=school_end,
-            renewal_window_months=renewal_window_months,
+            renewal_window_months=rwm,
             reminder_stages=reminder_stages, reminder_interval=reminder_interval,
             reminder_send_hour=reminder_hour, signup_code_expiration=signup_exp,
             return_reminders_enabled=reminders_on,
@@ -339,10 +337,11 @@ def _handle_step_2(data):
     return {}
 
 
+
 def _handle_step_3(data):
     from app.services.config_writer import (write_config_integrations,
                                               write_renewal_window, ConfigWriteError)
-    errors = {}
+    errs = {}
 
     email_on     = _coerce_bool(data.get('email_enabled'), False)
     email_host   = data.get('email_host', 'smtp.gmail.com').strip() or 'smtp.gmail.com'
@@ -356,13 +355,13 @@ def _handle_step_3(data):
 
     if email_on:
         if not email_host:
-            errors['email_host'] = 'SMTP host required when email is enabled'
+            errs['email_host'] = 'SMTP host required when email is enabled'
         if not email_addr:
-            errors['email_address'] = 'Sender email required when email is enabled'
+            errs['email_address'] = 'Sender email required when email is enabled'
         elif not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', email_addr):
-            errors['email_address'] = 'Invalid email format'
+            errs['email_address'] = 'Invalid email format'
         if not email_pw:
-            errors['email_password'] = 'App password required when email is enabled'
+            errs['email_password'] = 'App password required when email is enabled'
 
     sheets_on       = _coerce_bool(data.get('google_sheets_enabled'), False)
     sheets_creds    = data.get('google_sheets_credentials_file', '/path/to/credentials.json').strip()
@@ -378,33 +377,29 @@ def _handle_step_3(data):
     checkout_ws     = data.get('google_forms_checkout_worksheet_name', 'Form Responses 1').strip() or 'Form Responses 1'
     renewal_ws      = data.get('google_forms_renewal_worksheet_name', 'Form Responses 2').strip() or 'Form Responses 2'
 
-    # Student-facing Google Form URLs. Optional — empty string means the
-    # corresponding button is suppressed in denial/rejection emails.
     student_checkout_form_url = data.get('student_checkout_form_url', '').strip()
     student_renewal_form_url  = data.get('student_renewal_form_url', '').strip()
 
-    # Renewal policy
-    auto_renew_on        = _coerce_bool(data.get('auto_renew_enabled'), False)
-    renewal_window_months = _coerce_int(data.get('renewal_window_months'), 2)
-    if renewal_window_months < 1:
-        renewal_window_months = 1
-    if renewal_window_months > 12:
-        renewal_window_months = 12
+    auto_renew        = _coerce_bool(data.get('auto_renew_enabled'), False)
+    rwm = _coerce_int(data.get('renewal_window_months'), 2)
+    if rwm < 1:
+        rwm = 1
+    if rwm > 12:  # cap at a year
+        rwm = 12
 
     def _is_valid_url(u):
-        # Light validation — full URL parsing is overkill for an optional field.
         return u.startswith('http://') or u.startswith('https://')
 
     if student_checkout_form_url and not _is_valid_url(student_checkout_form_url):
-        errors['student_checkout_form_url'] = 'Must start with http:// or https://'
+        errs['student_checkout_form_url'] = 'Must start with http:// or https://'
     if student_renewal_form_url and not _is_valid_url(student_renewal_form_url):
-        errors['student_renewal_form_url'] = 'Must start with http:// or https://'
+        errs['student_renewal_form_url'] = 'Must start with http:// or https://'
 
     if sheets_on and not sheets_id:
-        errors['google_sheets_backup_spreadsheet_id'] = 'Spreadsheet ID required when Sheets is enabled'
+        errs['google_sheets_backup_spreadsheet_id'] = 'Spreadsheet ID required when Sheets is enabled'
 
-    if errors:
-        return errors
+    if errs:
+        return errs
 
     try:
         write_config_integrations(
@@ -417,7 +412,7 @@ def _handle_step_3(data):
             google_sheets_backup_spreadsheet_id=sheets_id,
             google_sheets_backup_mode=sheets_mode,
             google_sheets_backup_interval=sheets_interval,
-            google_forms_checkout_spreadsheet_id=forms_id or sheets_id,
+            google_forms_checkout_spreadsheet_id=forms_id or sheets_id,  # forms usually go to the same spreadsheet
             storage_management_enabled=storage_on,
             student_checkout_form_url=student_checkout_form_url,
             student_renewal_form_url=student_renewal_form_url,
@@ -425,20 +420,20 @@ def _handle_step_3(data):
             google_forms_checkout_worksheet_name=checkout_ws,
             google_forms_renewal_worksheet_name=renewal_ws,
         )
-        write_renewal_window(renewal_window_months)
+        write_renewal_window(rwm)
     except ConfigWriteError as e:
         return {'_': str(e)}
 
     if hasattr(current_app, 'feature_settings'):
-        existing = current_app.feature_settings.load() or {}
-        existing['auto_renew_enabled'] = auto_renew_on
-        current_app.feature_settings.save(existing)
+        fs = current_app.feature_settings.load() or {}
+        fs['auto_renew_enabled'] = auto_renew  # auto renew lives in feature_settings not config
+        current_app.feature_settings.save(fs)
 
     current_app.config['EMAIL_ENABLED'] = email_on
     current_app.config['GOOGLE_SHEETS_ENABLED'] = sheets_on
     current_app.config['STUDENT_CHECKOUT_FORM_URL'] = student_checkout_form_url
     current_app.config['STUDENT_RENEWAL_FORM_URL'] = student_renewal_form_url
-    current_app.config['RENEWAL_WINDOW_MONTHS_BEFORE_END'] = renewal_window_months
+    current_app.config['RENEWAL_WINDOW_MONTHS_BEFORE_END'] = rwm
     current_app.config['GOOGLE_SHEETS_BACKUP_WORKSHEET_NAME'] = backup_ws
     current_app.config['GOOGLE_FORMS_CHECKOUT_WORKSHEET_NAME'] = checkout_ws
     current_app.config['GOOGLE_FORMS_RENEWAL_WORKSHEET_NAME'] = renewal_ws
@@ -446,8 +441,9 @@ def _handle_step_3(data):
     return {}
 
 
+
 def _handle_step_4(data):
-    if data.get('_skipped'):
+    if data.get('_skipped'):  #step 4 can be skipped
         return {}
     from app.services.config_writer import write_config_landing, ConfigWriteError
     try:
